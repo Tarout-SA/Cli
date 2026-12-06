@@ -54,6 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   get`, `inbox unread`, `ai requests`, `destinations create-native`,
   `settings agent-tools`, `approvals pending`, and five `dashboard` views.
 
+### Fixed
+
+- `tarout ai models` labels Local models "Local (Saudi Arabia)". The
+  platform's catalog now answers `{ global, local }`, and every Local model was
+  shown as Global. Its footer no longer suggests the withdrawn `gpt-oss-local`
+  alias.
+
 ### Notes
 
 - `env apply` replaces an application's entire variable set, where the existing

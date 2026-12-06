@@ -134,10 +134,10 @@ describe("quiet-mode coverage sweep", () => {
 							isEnabled: true,
 							models: [{ id: "z-ai/glm-5.3", providerStatus: "available" }],
 						},
-						saudi: {
+						local: {
 							isEnabled: true,
 							models: [
-								{ id: "groq/openai/gpt-oss-20b", providerStatus: "available" },
+								{ id: "local/openai/gpt-oss-120b", providerStatus: "available" },
 							],
 						},
 					}),
@@ -145,7 +145,7 @@ describe("quiet-mode coverage sweep", () => {
 			},
 		};
 		await runQuiet(registerAiCommands, ["ai", "models"]);
-		expect(logs).toEqual(["z-ai/glm-5.3", "groq/openai/gpt-oss-20b"]);
+		expect(logs).toEqual(["z-ai/glm-5.3", "local/openai/gpt-oss-120b"]);
 	});
 
 	it("monitor delete emits the monitor id", async () => {

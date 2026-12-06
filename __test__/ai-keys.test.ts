@@ -246,13 +246,13 @@ const CATALOG = {
 			},
 		],
 	},
-	saudi: {
+	local: {
 		isEnabled: true,
 		models: [
 			{
-				id: "groq/openai/gpt-oss-20b",
-				name: "GPT-OSS 20B",
-				region: "saudi",
+				id: "local/openai/gpt-oss-120b",
+				name: "GPT-OSS 120B",
+				region: "local",
 				contextWindow: 131_072,
 				providerStatus: "available",
 				costPer1MTokens: { input: 0.1125, output: 0.45 },
@@ -266,7 +266,7 @@ const ACTIVITY = {
 	totals: { requests: 3, promptTokens: 300, completionTokens: 30, costHalalas: 1234 },
 	daily: [
 		{ date: "2026-09-24", modelId: "z-ai/glm-5.3", requests: 2, promptTokens: 200, completionTokens: 20, costHalalas: 1000 },
-		{ date: "2026-09-24", modelId: "groq/openai/gpt-oss-20b", requests: 1, promptTokens: 100, completionTokens: 10, costHalalas: 234 },
+		{ date: "2026-09-24", modelId: "local/openai/gpt-oss-120b", requests: 1, promptTokens: 100, completionTokens: 10, costHalalas: 234 },
 	],
 	byModel: [
 		{ modelId: "z-ai/glm-5.3", requests: 2, promptTokens: 200, completionTokens: 20, costHalalas: 1000 },
@@ -275,7 +275,7 @@ const ACTIVITY = {
 };
 
 describe("tarout ai (end-to-end command shapes)", () => {
-	it("models lists every product's models from the real {global, saudi} response", async () => {
+	it("models lists every product's models from the real {global, local} response", async () => {
 		h.client = {
 			aiGateway: { getAvailableModels: { query: async () => CATALOG } },
 		};
@@ -285,8 +285,8 @@ describe("tarout ai (end-to-end command shapes)", () => {
 		const out = stdout.join("\n");
 		expect(out).not.toContain("No AI models available");
 		expect(out).toContain("z-ai/glm-5.3");
-		expect(out).toContain("groq/openai/gpt-oss-20b");
-		expect(out).toContain("Saudi Arabia");
+		expect(out).toContain("local/openai/gpt-oss-120b");
+		expect(out).toContain("Local (Saudi Arabia)");
 		expect(out).toContain("$2.10");
 		expect(out).toContain("unavailable");
 	});
@@ -301,7 +301,7 @@ describe("tarout ai (end-to-end command shapes)", () => {
 		registerAiCommands(program);
 		await program.parseAsync(["node", "tarout", "ai", "models"]);
 
-		expect(stdout).toEqual(["z-ai/glm-5.3", "groq/openai/gpt-oss-20b"]);
+		expect(stdout).toEqual(["z-ai/glm-5.3", "local/openai/gpt-oss-120b"]);
 	});
 
 	it("keys list shows the full id every other command needs", async () => {

@@ -105,7 +105,7 @@ export function registerAiCommands(program: Command) {
 				log("");
 				log(
 					colors.dim(
-						"Any key calls any available model: set `model` in each request. Aliases (glm, gpt-oss-local, ...) also work.",
+						"Any key calls any available model: set `model` in each request. Aliases (glm, local/qwen3.8-flash, ...) also work.",
 					),
 				);
 			} catch (err) {
@@ -1027,8 +1027,12 @@ interface ListedModel {
 
 /**
  * `aiGateway.getAvailableModels` returns the catalog per product
- * (`{ global: { isEnabled, models }, saudi: {...} }`). The CLI used to expect a
+ * (`{ global: { isEnabled, models }, local: {...} }`). The CLI used to expect a
  * flat array and printed "No AI models available" for every account.
+ *
+ * Only `local` models are processed in Saudi Arabia. The retired `saudi`
+ * product (a fast route withdrawn on 2026-12-02) ran outside the Kingdom, so
+ * anything that is not `local` is labelled Global.
  */
 export function flattenModelCatalog(catalog: unknown): ListedModel[] {
 	if (!catalog || typeof catalog !== "object") return [];
@@ -1047,7 +1051,7 @@ export function flattenModelCatalog(catalog: unknown): ListedModel[] {
 			rows.push({
 				id: model.id,
 				name: model.name ?? model.id,
-				region: model.region === "saudi" ? "Saudi Arabia" : "Global",
+				region: model.region === "local" ? "Local (Saudi Arabia)" : "Global",
 				contextWindow: model.contextWindow ?? 0,
 				input: model.costPer1MTokens?.input ?? null,
 				output: model.costPer1MTokens?.output ?? null,
