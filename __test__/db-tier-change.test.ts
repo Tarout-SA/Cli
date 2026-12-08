@@ -94,6 +94,10 @@ describe("resolveDbTierTarget", () => {
 		expect(resolveDbTierTarget("downgrade", "standard")).toBe("STANDARD");
 		expect(() => resolveDbTierTarget("downgrade", "pro")).toThrow(/highest tier/);
 	});
+	it("accepts the basic and plus tiers both ways", () => {
+		expect(resolveDbTierTarget("upgrade", "plus")).toBe("PLUS");
+		expect(resolveDbTierTarget("downgrade", "basic")).toBe("BASIC");
+	});
 	it("rejects free, empty, and invalid tiers", () => {
 		expect(() => resolveDbTierTarget("upgrade", "free")).toThrow();
 		expect(() => resolveDbTierTarget("upgrade", undefined)).toThrow(/required/);

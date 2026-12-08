@@ -192,7 +192,20 @@ export interface DeployOptions {
 }
 
 type AppPlan = "FREE" | "SHARED" | "DEDICATED";
-export type ResourcePlan = "FREE" | "STARTER" | "STANDARD" | "PRO";
+// BASIC and PLUS are database-only tiers (1 GB / 5 GB); storage has none.
+export type ResourcePlan =
+	| "FREE"
+	| "BASIC"
+	| "PLUS"
+	| "STARTER"
+	| "STANDARD"
+	| "PRO";
+
+/** Tiers each resource kind offers, cheapest first. */
+const RESOURCE_TIER_ORDER: Record<ResourceKind, readonly ResourcePlan[]> = {
+	database: ["FREE", "BASIC", "PLUS", "STARTER", "STANDARD", "PRO"],
+	storage: ["FREE", "STARTER", "STANDARD", "PRO"],
+};
 type DatabaseKind = "none" | "postgres" | "mysql";
 type SourcePreference = "auto" | "upload" | "configured" | "connect";
 
@@ -1925,6 +1938,8 @@ const ENTITLEMENT_LABELS: Record<string, string> = {
 	"host.medium.slots": "Medium Pro host",
 	"host.large.slots": "Large Pro host",
 	"db.free.slots": "Free database",
+	"db.basic.slots": "Basic database",
+	"db.plus.slots": "Plus database",
 	"db.starter.slots": "Starter database",
 	"db.standard.slots": "Standard database",
 	"db.pro.slots": "Pro database",
@@ -3102,6 +3117,8 @@ export interface ResourceTier {
 
 const RESOURCE_TIER_LABEL: Record<ResourcePlan, string> = {
 	FREE: "Free",
+	BASIC: "Basic",
+	PLUS: "Plus",
 	STARTER: "Starter",
 	STANDARD: "Standard",
 	PRO: "Pro",
@@ -3134,7 +3151,7 @@ export async function loadResourceTiers(
 				monthlyHalalas: Number(t?.monthlyHalalas ?? 0),
 			}))
 			.filter((t: ResourceTier) =>
-				["FREE", "STARTER", "STANDARD", "PRO"].includes(t.tier),
+				RESOURCE_TIER_ORDER[kind].includes(t.tier),
 			);
 	} catch {
 		return [];
@@ -3177,7 +3194,7 @@ async function resolveResourcePlan(
 	value: string | undefined,
 	message: string,
 ): Promise<ResourcePlan> {
-	const explicitPlan = normalizeResourcePlan(value);
+	const explicitPlan = normalizeResourcePlan(value, kind);
 	if (explicitPlan) return explicitPlan;
 
 	const tiers = await loadResourceTiers(client, kind);
@@ -3194,9 +3211,7 @@ async function resolveResourcePlan(
 	const byTier = new Map(tiers.map((t) => [t.tier, t]));
 	const order: ResourcePlan[] = [
 		def,
-		...(["FREE", "STARTER", "STANDARD", "PRO"] as ResourcePlan[]).filter(
-			(t) => t !== def,
-		),
+		...RESOURCE_TIER_ORDER[kind].filter((t) => t !== def),
 	];
 	const choices = order.map((t) => {
 		const info = byTier.get(t);
@@ -3232,6 +3247,8 @@ async function resolveResourcePlan(
 function dbTierForAddonKey(addonKey: string): ResourcePlan {
 	if (addonKey === "db.pro") return "PRO";
 	if (addonKey === "db.standard") return "STANDARD";
+	if (addonKey === "db.plus") return "PLUS";
+	if (addonKey === "db.basic") return "BASIC";
 	return "STARTER";
 }
 
@@ -3575,7 +3592,7 @@ async function resolveDatabaseProvisioning(
 	opts?: { preferExisting?: boolean },
 ): Promise<DatabaseDecision> {
 	const candidates = await listDatabaseCandidates(client, kind, profile);
-	const requestedPlan = normalizeResourcePlan(options.databasePlan);
+	const requestedPlan = normalizeResourcePlan(options.databasePlan, "database");
 	const planExplicit = Boolean(options.databasePlan);
 
 	if (options.reuseDatabase) {
@@ -3674,7 +3691,7 @@ async function resolveStorageProvisioning(
 	opts?: { preferExisting?: boolean },
 ): Promise<StorageDecision> {
 	const candidates = await listStorageCandidates(client, profile);
-	const requestedPlan = normalizeResourcePlan(options.storagePlan);
+	const requestedPlan = normalizeResourcePlan(options.storagePlan, "storage");
 	const planExplicit = Boolean(options.storagePlan);
 
 	if (options.reuseStorage) {
@@ -4265,9 +4282,11 @@ function describeApplicationStatus(
 
 const RESOURCE_PLAN_RANK: Record<ResourcePlan, number> = {
 	FREE: 0,
-	STARTER: 1,
-	STANDARD: 2,
-	PRO: 3,
+	BASIC: 1,
+	PLUS: 2,
+	STARTER: 3,
+	STANDARD: 4,
+	PRO: 5,
 };
 
 function compareResourcePlan(a: ResourcePlan, b: ResourcePlan): number {
@@ -4296,20 +4315,15 @@ function normalizeDatabaseKind(
 
 function normalizeResourcePlan(
 	value: string | undefined,
+	kind: ResourceKind,
 ): ResourcePlan | undefined {
 	if (!value) return undefined;
-	const normalized = value.trim().toUpperCase();
-	if (
-		normalized === "FREE" ||
-		normalized === "STARTER" ||
-		normalized === "STANDARD" ||
-		normalized === "PRO"
-	) {
-		return normalized;
-	}
+	const normalized = value.trim().toUpperCase() as ResourcePlan;
+	const allowed = RESOURCE_TIER_ORDER[kind];
+	if (allowed.includes(normalized)) return normalized;
 
 	throw new InvalidArgumentError(
-		'Invalid resource plan. Use "free", "starter", "standard", or "pro".',
+		`Invalid ${kind} plan. Use ${allowed.map((t) => `"${t.toLowerCase()}"`).join(", ")}.`,
 	);
 }
 
@@ -4897,7 +4911,7 @@ export function registerDeployCommands(program: Command) {
 		)
 		.option(
 			"--database-plan <plan>",
-			"Database plan: free, starter, standard, or pro (defaults to this project's entitled tier)",
+			"Database plan: free, basic, plus, starter, standard, or pro (defaults to this project's entitled tier)",
 		)
 		.option("--skip-database", "Deploy without provisioning a database")
 		.option("--storage", "Provision file storage and attach it to the app")

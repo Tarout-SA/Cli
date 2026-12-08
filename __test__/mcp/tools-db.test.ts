@@ -171,7 +171,7 @@ describe("db tools", () => {
 		registerDbTools(server);
 		// biome-ignore lint/suspicious/noExplicitAny: RegisteredTool fields are private-ish.
 		const schema = (server as any)._registeredTools.db_create.inputSchema;
-		for (const plan of ["FREE", "STARTER", "STANDARD", "PRO"]) {
+		for (const plan of ["FREE", "BASIC", "PLUS", "STARTER", "STANDARD", "PRO"]) {
 			expect(
 				schema.safeParse({ type: "postgres", name: "scratch", plan }).success,
 				plan,

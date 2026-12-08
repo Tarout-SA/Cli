@@ -92,6 +92,37 @@ afterEach(() => {
 });
 
 describe("ensureDatabasePlan", () => {
+	it("Starter project with its included Basic slot open → resolves BASIC, NO purchase", async () => {
+		// Regression (TRT-100056): Starter includes one Basic database. The tier
+		// filter used to drop BASIC, so the open slot was invisible and the CLI
+		// reported "no open database slot" and offered paid add-ons.
+		setGlobalOptions({ json: true, nonInteractive: true });
+		let purchaseCalled = false;
+		const client = fakeClient({
+			planKey: "shared",
+			tiers: [
+				tier("FREE", 1, 1, 0),
+				tier("BASIC", 1, 0, 900),
+				tier("PLUS", 0, 0, 1900),
+				tier("STARTER", 0, 0, 2900),
+				tier("STANDARD", 0, 0, 4900),
+				tier("PRO", 0, 0, 9900),
+			],
+			onPurchase: () => {
+				purchaseCalled = true;
+			},
+		});
+		const r = await ensureDatabasePlan(client, undefined);
+		expect(r).toEqual({ ok: true, plan: "BASIC" });
+		expect(purchaseCalled).toBe(false);
+	});
+
+	it("explicit --database-plan basic passes through", async () => {
+		const client = fakeClient({ planKey: "shared" });
+		const r = await ensureDatabasePlan(client, "BASIC");
+		expect(r).toEqual({ ok: true, plan: "BASIC" });
+	});
+
 	it("interactive Starter project with no open DB slot → auto-buys the CHEAPEST tier (db.starter), resolves STARTER", async () => {
 		let purchased: unknown;
 		const client = fakeClient({

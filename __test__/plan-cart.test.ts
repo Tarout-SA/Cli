@@ -69,11 +69,15 @@ describe("dbAddonKeyForPlanFamily", () => {
 describe("purchasableDbAddonKeys", () => {
 	it("lists every db tier (cheapest first) for paid families, none for free", () => {
 		expect(purchasableDbAddonKeys("shared")).toEqual([
+			"db.basic",
+			"db.plus",
 			"db.starter",
 			"db.standard",
 			"db.pro",
 		]);
 		expect(purchasableDbAddonKeys("dedicated_small")).toEqual([
+			"db.basic",
+			"db.plus",
 			"db.starter",
 			"db.standard",
 			"db.pro",

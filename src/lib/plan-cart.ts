@@ -65,7 +65,7 @@ export function dbAddonKeyForPlanFamily(
  */
 export function purchasableDbAddonKeys(planKey?: string | null): string[] {
 	return isPaidFamily(planKey)
-		? ["db.starter", "db.standard", "db.pro"]
+		? ["db.basic", "db.plus", "db.starter", "db.standard", "db.pro"]
 		: [];
 }
 
