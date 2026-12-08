@@ -117,6 +117,54 @@ describe("ensureDatabasePlan", () => {
 		expect(purchaseCalled).toBe(false);
 	});
 
+	it("fresh Starter project (Free AND Basic open) → picks the included BASIC, not FREE", async () => {
+		// Starter keeps a db.free slot next to its included db.basic one. The
+		// cheapest-open rule picked FREE (2 MB), stranding the Basic slot.
+		let purchaseCalled = false;
+		const client = fakeClient({
+			planKey: "shared",
+			tiers: [
+				tier("FREE", 1, 0, 0),
+				tier("BASIC", 1, 0, 900),
+				tier("PLUS", 0, 0, 1900),
+				tier("STARTER", 0, 0, 2900),
+			],
+			onPurchase: () => {
+				purchaseCalled = true;
+			},
+		});
+		const r = await ensureDatabasePlan(client, undefined);
+		expect(r).toEqual({ ok: true, plan: "BASIC" });
+		expect(purchaseCalled).toBe(false);
+	});
+
+	it("Starter project with Basic used but Free open → falls back to FREE, NO purchase", async () => {
+		let purchaseCalled = false;
+		const client = fakeClient({
+			planKey: "shared",
+			tiers: [
+				tier("FREE", 1, 0, 0),
+				tier("BASIC", 1, 1, 900),
+				tier("STARTER", 0, 0, 2900),
+			],
+			onPurchase: () => {
+				purchaseCalled = true;
+			},
+		});
+		const r = await ensureDatabasePlan(client, undefined);
+		expect(r).toEqual({ ok: true, plan: "FREE" });
+		expect(purchaseCalled).toBe(false);
+	});
+
+	it("free project keeps FREE as the default", async () => {
+		const client = fakeClient({
+			planKey: "free",
+			tiers: [tier("FREE", 1, 0, 0), tier("BASIC", 0, 0, 900)],
+		});
+		const r = await ensureDatabasePlan(client, undefined);
+		expect(r).toEqual({ ok: true, plan: "FREE" });
+	});
+
 	it("explicit --database-plan basic passes through", async () => {
 		const client = fakeClient({ planKey: "shared" });
 		const r = await ensureDatabasePlan(client, "BASIC");

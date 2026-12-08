@@ -73,7 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project with its included Basic database still open was told it had "no open
   database slot" and offered paid add-ons. `db create`, `deploy`, `db upgrade`,
   `db downgrade` and the MCP `db_create` tool now accept `basic` and `plus`,
-  and the open Basic slot is used without a purchase.
+  and the open Basic slot is used without a purchase. A new database on a
+  paid plan now takes the plan's included tier before the Free one.
 
 ### Notes
 
