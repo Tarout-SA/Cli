@@ -7,13 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Basic and Plus databases.** The CLI did not know these tiers, so a Starter
-  project with its included Basic database still open was told it had "no open
-  database slot" and offered paid add-ons. `db create`, `deploy`, `db upgrade`,
-  `db downgrade` and the MCP `db_create` tool now accept `basic` and `plus`,
-  and the open Basic slot is used without a purchase.
+## [1.16.0] - 2026-12-08
 
 ### Added
 
@@ -61,25 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build-args`, `apps set-region`, `apps screenshot --url`, `env apply`, `inbox
   get`, `inbox unread`, `ai requests`, `destinations create-native`,
   `settings agent-tools`, `approvals pending`, and five `dashboard` views.
-
-### Fixed
-
-- `tarout ai models` labels Local models "Local (Saudi Arabia)". The
-  platform's catalog now answers `{ global, local }`, and every Local model was
-  shown as Global. Its footer no longer suggests the withdrawn `gpt-oss-local`
-  alias.
-
-### Notes
-
-- `env apply` replaces an application's entire variable set, where the existing
-  `env push` merges. It refuses an empty document rather than silently wiping
-  every variable.
-- `wallet cancel` only abandons an unpaid order. It is not a refund.
-
-## [1.16.0] - 2026-10-23
-
-### Added
-
 - **OCR region.** `tarout ai ocr --region global` (or `-r global`) reads the
   pages outside Saudi Arabia (`tarout-ocr-global`); `local`, the default,
   reads them in Saudi Arabia (`tarout-ocr`). The MCP tool `ocr_process` takes
@@ -88,8 +63,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `tarout ai models` labels Local models "Local (Saudi Arabia)". The
+  platform's catalog now answers `{ global, local }`, and every Local model was
+  shown as Global. Its footer no longer suggests the withdrawn `gpt-oss-local`
+  alias.
 - `tarout ai ocr` showed a cost below one halala as `0.00 SAR`. It now shows
   it with four decimals, e.g. `0.0039 SAR`.
+- **Basic and Plus databases.** The CLI did not know these tiers, so a Starter
+  project with its included Basic database still open was told it had "no open
+  database slot" and offered paid add-ons. `db create`, `deploy`, `db upgrade`,
+  `db downgrade` and the MCP `db_create` tool now accept `basic` and `plus`,
+  and the open Basic slot is used without a purchase.
+
+### Notes
+
+- `env apply` replaces an application's entire variable set, where the existing
+  `env push` merges. It refuses an empty document rather than silently wiping
+  every variable.
+- `wallet cancel` only abandons an unpaid order. It is not a refund.
 
 ## [1.15.2] - 2026-10-14
 
