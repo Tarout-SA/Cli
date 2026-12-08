@@ -3173,11 +3173,22 @@ export async function loadResourceTiers(
  *     plan instead of a tier it doesn't have.
  *  3. No entitlement at all (e.g. a paid account with no db/storage addon) →
  *     the entry paid tier, so the gate offers the cheapest addon to purchase.
+ *
+ * `preferPaid`: a paid plan can keep an open FREE slot next to an included
+ * paid one (Starter: db.free + db.basic). Pick the included paid tier first,
+ * so a new database doesn't land on FREE while the plan's slot sits unused.
  */
-export function pickDefaultResourceTier(tiers: ResourceTier[]): ResourcePlan {
+export function pickDefaultResourceTier(
+	tiers: ResourceTier[],
+	opts: { preferPaid?: boolean } = {},
+): ResourcePlan {
 	const creatable = tiers
 		.filter((t) => t.canCreate)
 		.sort((a, b) => a.monthlyHalalas - b.monthlyHalalas);
+	if (opts.preferPaid) {
+		const paid = creatable.find((t) => t.tier !== "FREE");
+		if (paid) return paid.tier;
+	}
 	if (creatable.length > 0) return creatable[0]!.tier;
 
 	const owned = tiers
@@ -3299,7 +3310,10 @@ export async function ensureDatabasePlan(
 	if (hasCreatable || !projectIsPaid) {
 		// Creatable/owned slot (incl. Dedicated's bundled db.standard) or a free
 		// project → existing tier picker default; no purchase.
-		return { ok: true, plan: pickDefaultResourceTier(tiers) };
+		return {
+			ok: true,
+			plan: pickDefaultResourceTier(tiers, { preferPaid: projectIsPaid }),
+		};
 	}
 
 	// Paid project with no open DB slot → buy the plan-matched managed db add-on.
