@@ -56,12 +56,15 @@ import {
 } from "../lib/managed-db.js";
 
 type DatabaseType = "postgres" | "mysql";
+export type PaidDatabaseTier = Exclude<ResourcePlan, "FREE">;
 
 function normalizeDbPlan(value: string | undefined): ResourcePlan | undefined {
 	if (!value) return undefined;
 	const normalized = value.trim().toUpperCase();
 	if (
 		normalized === "FREE" ||
+		normalized === "BASIC" ||
+		normalized === "PLUS" ||
 		normalized === "STARTER" ||
 		normalized === "STANDARD" ||
 		normalized === "PRO"
@@ -69,7 +72,7 @@ function normalizeDbPlan(value: string | undefined): ResourcePlan | undefined {
 		return normalized as ResourcePlan;
 	}
 	throw new CliError(
-		`Invalid database plan "${value}". Use free, starter, standard, or pro.`,
+		`Invalid database plan "${value}". Use free, basic, plus, starter, standard, or pro.`,
 		ExitCode.INVALID_ARGUMENTS,
 	);
 }
@@ -89,7 +92,7 @@ export function assertPostgresTierChange(dbSummary: {
 export function resolveDbTierTarget(
 	direction: "upgrade" | "downgrade",
 	raw: string | undefined,
-): "STARTER" | "STANDARD" | "PRO" {
+): PaidDatabaseTier {
 	const plan = normalizeDbPlan(raw);
 	if (!plan) {
 		throw new CliError("A target tier is required (--plan).", ExitCode.INVALID_ARGUMENTS);
@@ -106,7 +109,7 @@ export function resolveDbTierTarget(
 			ExitCode.INVALID_ARGUMENTS,
 		);
 	}
-	return plan as "STARTER" | "STANDARD" | "PRO";
+	return plan as PaidDatabaseTier;
 }
 
 /**
@@ -259,7 +262,7 @@ export function resolveCertOutputPath(raw: string, filename: string): string {
 export interface DatabaseTierChangeInput {
 	direction: "upgrade" | "downgrade";
 	postgresId: string;
-	targetPlan: "STARTER" | "STANDARD" | "PRO";
+	targetPlan: PaidDatabaseTier;
 	wait?: boolean;
 	timeoutMs?: number;
 	openBrowser?: (url: string) => Promise<void>;
@@ -412,7 +415,7 @@ export function registerDbCommands(program: Command) {
 		)
 		.option(
 			"-p, --plan <plan>",
-			"Database plan: free, starter, standard, or pro (defaults to this project's entitled tier)",
+			"Database plan: free, basic, plus, starter, standard, or pro (defaults to this project's entitled tier)",
 		)
 		.option("-d, --description <description>", "Database description")
 		.option(
@@ -986,7 +989,7 @@ export function registerDbCommands(program: Command) {
 	db.command("upgrade")
 		.argument("<db>", "Database ID or name")
 		.description("Upgrade a managed PostgreSQL database to a higher tier")
-		.option("--plan <plan>", "Target tier (starter, standard, pro)")
+		.option("--plan <plan>", "Target tier (basic, plus, starter, standard, pro)")
 		.option("--wait", "Wait/poll until the hosted checkout is confirmed (default)")
 		.option("--no-wait", "Return as soon as the hosted checkout opens")
 		.option(
@@ -1011,7 +1014,7 @@ export function registerDbCommands(program: Command) {
 				assertPostgresTierChange(dbSummary);
 				const rawPlan =
 					options.plan ||
-					(await input("Target tier (starter, standard, pro):", undefined, {
+					(await input("Target tier (basic, plus, starter, standard, pro):", undefined, {
 						field: "target_plan",
 						flag: "--plan",
 						context: { id: dbSummary.id, name: dbSummary.name, type: dbSummary.type },
@@ -1116,7 +1119,7 @@ export function registerDbCommands(program: Command) {
 	db.command("downgrade")
 		.argument("<db>", "Database ID or name")
 		.description("Downgrade a managed PostgreSQL database to a lower tier (applies immediately, no refund)")
-		.option("--plan <plan>", "Target tier (starter, standard)")
+		.option("--plan <plan>", "Target tier (basic, plus, starter, standard)")
 		.action(async (dbIdentifier, options) => {
 			try {
 				if (!isLoggedIn()) throw new AuthError();
@@ -1132,7 +1135,7 @@ export function registerDbCommands(program: Command) {
 				assertPostgresTierChange(dbSummary);
 				const rawPlan =
 					options.plan ||
-					(await input("Target tier (starter, standard):", undefined, {
+					(await input("Target tier (basic, plus, starter, standard):", undefined, {
 						field: "target_plan",
 						flag: "--plan",
 						context: { id: dbSummary.id, name: dbSummary.name, type: dbSummary.type },

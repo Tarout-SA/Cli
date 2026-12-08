@@ -152,13 +152,13 @@ export function registerDbTools(server: McpServer): void {
 		{
 			title: "Create a PostgreSQL database",
 			description:
-				"Creates a PostgreSQL database with the given plan (FREE, STARTER, STANDARD or PRO). Uses postgres.create. Only PostgreSQL can be created; pass type \"postgres\".",
+				"Creates a PostgreSQL database with the given plan (FREE, BASIC, PLUS, STARTER, STANDARD or PRO). Uses postgres.create. Only PostgreSQL can be created; pass type \"postgres\".",
 			inputSchema: {
 				type: dbType.describe(
 					'Database engine. Must be "postgres": only PostgreSQL can be created.',
 				),
 				name: z.string().min(1),
-				plan: z.enum(["FREE", "STARTER", "STANDARD", "PRO"]),
+				plan: z.enum(["FREE", "BASIC", "PLUS", "STARTER", "STANDARD", "PRO"]),
 				description: z.string().optional(),
 			},
 		},

@@ -278,6 +278,8 @@ describe("buildRemedyOptions", () => {
 			.filter((o) => o.action === "buy_addon")
 			.map((o) => o.command);
 		expect(buyCommands).toEqual([
+			"tarout billing addon:buy db.basic --wait",
+			"tarout billing addon:buy db.plus --wait",
 			"tarout billing addon:buy db.starter --wait",
 			"tarout billing addon:buy db.standard --wait",
 			"tarout billing addon:buy db.pro --wait",
@@ -293,6 +295,8 @@ describe("buildRemedyOptions", () => {
 		const pricedCatalog: Catalog = {
 			plans: [{ key: "dedicated_small", name: "Pro Small", priceHalalas: 39900 }],
 			addons: [
+				{ addonKey: "db.basic", name: "Basic database", priceHalalas: 900 },
+				{ addonKey: "db.plus", name: "Plus database", priceHalalas: 1900 },
 				{ addonKey: "db.starter", name: "Starter database", priceHalalas: 2900 },
 				{ addonKey: "db.standard", name: "Standard database", priceHalalas: 4900 },
 				{ addonKey: "db.pro", name: "Pro database", priceHalalas: 9900 },
@@ -310,6 +314,8 @@ describe("buildRemedyOptions", () => {
 			.filter((o) => o.action === "buy_addon")
 			.map((o) => o.label);
 		expect(buyLabels).toEqual([
+			"Add a Basic database (9.00 SAR/mo)",
+			"Add a Plus database (19.00 SAR/mo)",
 			"Add a Starter database (29.00 SAR/mo)",
 			"Add a Standard database (49.00 SAR/mo)",
 			"Add a Pro database (99.00 SAR/mo)",
