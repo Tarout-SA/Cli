@@ -159,10 +159,18 @@ export function registerDbTools(server: McpServer): void {
 				),
 				name: z.string().min(1),
 				plan: z.enum(["FREE", "BASIC", "PLUS", "STARTER", "STANDARD", "PRO"]),
+				storageGb: z
+					.number()
+					.int()
+					.min(1)
+					.optional()
+					.describe(
+						"Size in whole GB, taken from the project's database space. At most the plan's full size: BASIC 1, PLUS 5, STARTER 10, STANDARD 10, PRO 20. Omit to take all the space still free on the plan. FREE has a fixed size.",
+					),
 				description: z.string().optional(),
 			},
 		},
-		async ({ type, name, plan, description }) => {
+		async ({ type, name, plan, storageGb, description }) => {
 			// mysql.create always throws PRECONDITION_FAILED on the platform.
 			// Refuse before auth so the answer does not depend on credentials.
 			if (type !== "postgres") {
@@ -192,6 +200,7 @@ export function registerDbTools(server: McpServer): void {
 					organizationId: profile.organizationId,
 					description,
 					plan,
+					...(storageGb === undefined ? {} : { storageGb }),
 				})) as unknown;
 				return { type, created };
 			});

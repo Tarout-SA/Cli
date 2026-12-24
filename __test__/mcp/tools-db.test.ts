@@ -144,6 +144,18 @@ describe("db tools", () => {
 		expect(fakeClient.mysql.create.mutate).not.toHaveBeenCalled();
 	});
 
+	it("db_create passes a chosen size on as storageGb", async () => {
+		await invoke("db_create", {
+			type: "postgres",
+			name: "small",
+			plan: "STARTER",
+			storageGb: 2,
+		});
+		expect(fakeClient.postgres.create.mutate).toHaveBeenCalledWith(
+			expect.objectContaining({ plan: "STARTER", storageGb: 2 }),
+		);
+	});
+
 	it("db_create refuses type=mysql without calling the API (MySQL creation is disabled on the platform)", async () => {
 		const r = await invoke("db_create", {
 			type: "mysql",

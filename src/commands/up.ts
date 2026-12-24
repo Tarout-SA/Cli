@@ -60,6 +60,7 @@ import {
 	shouldRefuseUploadOverGitSource,
 	type ProjectInspection,
 	promptEntitlementRemedy,
+	resolveNewDatabaseSize,
 	streamDeploymentWithLogs,
 	tryConnectGitHubSource,
 	uploadCurrentDirectorySource,
@@ -140,6 +141,7 @@ interface UpOptions {
 	buildCommand?: string;
 	database?: string;
 	databasePlan?: string;
+	databaseSize?: string;
 	description?: string;
 	frameworkPreset?: string;
 	idempotencyKey?: string;
@@ -221,6 +223,10 @@ export function registerUpCommand(program: Command): void {
 			"Provision and attach a database: none, postgres, or mysql (defaults to auto-detected)",
 		)
 		.option("--database-plan <plan>", "Database plan (e.g. free, starter)")
+		.option(
+			"--database-size <gb>",
+			"Size of a newly created database in whole GB (defaults to all the space still free in its tier)",
+		)
 		.option("--skip-database", "Deploy without provisioning a database")
 		.option("--storage", "Provision and attach file storage")
 		.option("--storage-plan <plan>", "Storage plan (e.g. free, starter)")
@@ -263,6 +269,7 @@ export function registerUpCommand(program: Command): void {
 			command: Command,
 		) => {
 			try {
+				resolveNewDatabaseSize(options);
 				// `--source upload` is also the DEFAULT, so the flag's value alone
 				// cannot say whether the user asked for an upload or simply did not
 				// choose. That difference decides whether we may bind a Git remote,
@@ -512,6 +519,7 @@ export function registerUpCommand(program: Command): void {
 						{
 							database: options.database,
 							databasePlan: options.databasePlan,
+							databaseSize: options.databaseSize,
 							storage: options.storage,
 							storagePlan: options.storagePlan,
 							reuseDatabase: options.reuseDatabase,
@@ -541,6 +549,7 @@ export function registerUpCommand(program: Command): void {
 					const baseOptions: DeployOptions = {
 						database: options.database,
 						databasePlan: options.databasePlan,
+						databaseSize: options.databaseSize,
 						storage: options.storage,
 						storagePlan: options.storagePlan,
 						reuseDatabase: options.reuseDatabase,

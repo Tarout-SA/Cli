@@ -39,6 +39,7 @@ import {
 	findApp,
 	inspectCurrentProject,
 	isEntitlementError,
+	resolveNewDatabaseSize,
 } from "./deploy.js";
 
 const DEFAULT_REGION = "me-central2";
@@ -47,6 +48,7 @@ interface InitOptions {
 	apiUrl?: string;
 	database?: string;
 	databasePlan?: string;
+	databaseSize?: string;
 	description?: string;
 	envWrite?: boolean; // commander sets false for --no-env-write
 	name?: string;
@@ -145,6 +147,10 @@ export function registerInitCommand(program: Command): void {
 			"Provision a database: none, postgres, or mysql (defaults to auto-detected)",
 		)
 		.option("--database-plan <plan>", "Database plan (e.g. free, starter)")
+		.option(
+			"--database-size <gb>",
+			"Size of a newly created database in whole GB (defaults to all the space still free in its tier)",
+		)
 		.option("--storage", "Provision file storage")
 		.option("--storage-plan <plan>", "Storage plan (e.g. free, starter)")
 		.option(
@@ -161,6 +167,7 @@ export function registerInitCommand(program: Command): void {
 		)
 		.action(async (cwdArg: string | undefined, options: InitOptions) => {
 			try {
+				resolveNewDatabaseSize(options);
 				const cwd = cwdArg ? resolve(cwdArg) : process.cwd();
 				if (cwdArg) process.chdir(cwd);
 
@@ -267,6 +274,7 @@ export function registerInitCommand(program: Command): void {
 						{
 							database: options.database,
 							databasePlan: options.databasePlan,
+							databaseSize: options.databaseSize,
 							storage: options.storage,
 							storagePlan: options.storagePlan,
 						},

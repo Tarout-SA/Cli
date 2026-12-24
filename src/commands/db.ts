@@ -52,6 +52,8 @@ import {
 	EXTERNAL_POOLER_DEFAULT_PORT,
 	formatBytes,
 	MANAGED_DB_LIFECYCLE_MESSAGE,
+	managedDatabaseSizeGb,
+	parseDatabaseSizeGb,
 	MYSQL_CREATE_UNAVAILABLE_MESSAGE,
 } from "../lib/managed-db.js";
 
@@ -300,8 +302,9 @@ export async function runDatabaseTierChange(
 async function resolveDbPlan(
 	client: any,
 	explicit: string | undefined,
+	sizeGb?: number,
 ): Promise<ResourcePlan> {
-	return resolveDatabasePlanOrExit(client, normalizeDbPlan(explicit));
+	return resolveDatabasePlanOrExit(client, normalizeDbPlan(explicit), sizeGb);
 }
 
 export function registerDbCommands(program: Command) {
@@ -417,6 +420,10 @@ export function registerDbCommands(program: Command) {
 			"-p, --plan <plan>",
 			"Database plan: free, basic, plus, starter, standard, or pro (defaults to this project's entitled tier)",
 		)
+		.option(
+			"-s, --size <gb>",
+			"Size in whole GB, from 1 up to the tier's full size (defaults to all the space still free in the tier)",
+		)
 		.option("-d, --description <description>", "Database description")
 		.option(
 			"--name <name>",
@@ -443,6 +450,8 @@ export function registerDbCommands(program: Command) {
 					);
 				}
 
+				const sizeGb = parseDatabaseSizeGb(options.size);
+
 				if (!isLoggedIn()) throw new AuthError();
 
 				const profile = await requireProfile();
@@ -466,7 +475,7 @@ export function registerDbCommands(program: Command) {
 				// letting the server fall back to its STARTER default — that default
 				// produced `db.starter.slots: 1/0` for orgs that actually hold a
 				// db.standard (or other) slot. An explicit --plan always wins.
-				const plan = await resolveDbPlan(client, options.plan);
+				const plan = await resolveDbPlan(client, options.plan, sizeGb);
 
 				const _spinner = startSpinner("Creating PostgreSQL database...");
 
@@ -477,6 +486,7 @@ export function registerDbCommands(program: Command) {
 					organizationId: profile.organizationId,
 					description: options.description,
 					plan,
+					...(sizeGb === undefined ? {} : { storageGb: sizeGb }),
 				});
 
 				succeedSpinner("Database created!");
@@ -492,10 +502,12 @@ export function registerDbCommands(program: Command) {
 
 				if (dbId) quietOutput(dbId);
 
+				const createdGb = sizeGb ?? managedDatabaseSizeGb(database);
 				box("Database Created", [
 					`ID: ${colors.cyan(dbId ?? "(pending)")}`,
 					`Name: ${database.name ?? dbName}`,
 					`Type: ${getTypeLabel("postgres")}`,
+					...(createdGb === null ? [] : [`Size: ${createdGb} GB`]),
 				]);
 
 				log("Next steps:");
@@ -688,6 +700,8 @@ export function registerDbCommands(program: Command) {
 				log(`${colors.bold("Status")}`);
 				log(`  ${getStatusBadge(dbDetails.applicationStatus)}`);
 				log(`  Type: ${getTypeLabel(dbSummary.type)}`);
+				const sizeGb = managedDatabaseSizeGb(dbDetails);
+				if (sizeGb !== null) log(`  Size: ${sizeGb} GB`);
 				log("");
 
 				const externalEndpoint = getExternalDatabaseEndpoint(
@@ -949,6 +963,54 @@ export function registerDbCommands(program: Command) {
 				succeedSpinner("Database updated.");
 				if (isJsonMode()) outputData({ updated: true, id: dbSummary.id });
 			} catch (err) {
+				handleError(err);
+			}
+		});
+
+	// ── Resize database (Postgres) ───────────────────────────────────────────────
+	db.command("resize")
+		.argument("<db>", "Postgres database ID or name")
+		.description(
+			"Change how much of your database space one database gets (free, no restart)",
+		)
+		.requiredOption(
+			"-s, --size <gb>",
+			"New size in whole GB, from 1 up to the tier's full size",
+		)
+		.action(async (dbIdentifier, options) => {
+			try {
+				const sizeGb = parseDatabaseSizeGb(options.size) as number;
+				if (!isLoggedIn()) throw new AuthError();
+				const client = getApiClient();
+				startSpinner("Finding database...");
+				const allDbs = await getAllDatabases(client);
+				const dbSummary = findDatabase(allDbs, dbIdentifier);
+				if (!dbSummary) {
+					throw new NotFoundError(
+						"Database",
+						dbIdentifier,
+						findSimilar(
+							dbIdentifier,
+							allDbs.map((d) => d.name),
+						),
+					);
+				}
+				if (dbSummary.type !== "postgres") {
+					throw new CliError(
+						"Only PostgreSQL databases can be resized.",
+						ExitCode.INVALID_ARGUMENTS,
+					);
+				}
+				startSpinner(`Resizing ${dbSummary.name}...`);
+				const result = (await client.postgres.resize.mutate({
+					postgresId: dbSummary.id,
+					storageGb: sizeGb,
+				} as any)) as { sizeGb: number };
+				succeedSpinner(`${dbSummary.name} is now ${result.sizeGb} GB.`);
+				if (isJsonMode())
+					outputData({ resized: true, id: dbSummary.id, sizeGb: result.sizeGb });
+			} catch (err) {
+				failSpinner();
 				handleError(err);
 			}
 		});

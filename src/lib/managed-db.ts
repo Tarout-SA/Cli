@@ -8,6 +8,9 @@
  * @module lib/managed-db
  */
 
+import { ExitCode } from "../utils/exit-codes.js";
+import { CliError } from "./errors.js";
+
 /**
  * `postgres.changeStatus` only writes a status column: it never stops or
  * starts anything, FREE databases are refused outright, and a paid database
@@ -87,4 +90,67 @@ export function formatBytes(bytes: number): string {
 		Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1),
 	);
 	return `${(bytes / 1024 ** i).toFixed(1)} ${units[i]}`;
+}
+
+/**
+ * Full size of each database tier in GB, and the size of a database that has no
+ * `storageLimitGb` of its own. Mirrors `DATABASE_PLANS` in the platform's
+ * constants/billing-pricing.ts; the contract suite compares the two.
+ */
+export const DATABASE_TIER_SIZE_GB: Record<string, number> = {
+	BASIC: 1,
+	PLUS: 5,
+	STARTER: 10,
+	STANDARD: 10,
+	PRO: 20,
+};
+
+const MAX_DATABASE_SIZE_GB = Math.max(...Object.values(DATABASE_TIER_SIZE_GB));
+
+/** Read a `--size` style option: whole GB, with an optional "GB" suffix. */
+export function parseDatabaseSizeGb(
+	value: string | undefined,
+	flag = "--size",
+): number | undefined {
+	if (value === undefined) return undefined;
+	const digits = /^(\d+)\s*(?:gb?)?$/i.exec(value.trim())?.[1];
+	const sizeGb = digits ? Number(digits) : Number.NaN;
+	if (!(sizeGb >= 1 && sizeGb <= MAX_DATABASE_SIZE_GB)) {
+		throw new CliError(
+			`Invalid ${flag} "${value}". Use a whole number of GB from 1 to ${MAX_DATABASE_SIZE_GB}.`,
+			ExitCode.INVALID_ARGUMENTS,
+		);
+	}
+	return sizeGb;
+}
+
+/** Refuse a size the tier can never hold, before anything is created or bought. */
+export function assertSizeFitsTier(tier: string, sizeGb: number): void {
+	const fullGb = DATABASE_TIER_SIZE_GB[tier];
+	if (fullGb === undefined) {
+		throw new CliError(
+			"The free database has a fixed size. Choosing a size needs a paid plan.",
+			ExitCode.INVALID_ARGUMENTS,
+		);
+	}
+	if (sizeGb > fullGb) {
+		throw new CliError(
+			`A ${tier.toLowerCase()} database can be 1 to ${fullGb} GB, so ${sizeGb} GB does not fit.`,
+			ExitCode.INVALID_ARGUMENTS,
+		);
+	}
+}
+
+/**
+ * Size of an existing database in GB, or null when it is not known: a tier with
+ * no GB size, or a reply without `storageLimitGb` (`postgres.create` omits it).
+ * A `storageLimitGb` of null means the tier's full size.
+ */
+export function managedDatabaseSizeGb(database: {
+	plan?: string | null;
+	storageLimitGb?: number | null;
+}): number | null {
+	const fullGb = DATABASE_TIER_SIZE_GB[database.plan ?? ""];
+	if (fullGb === undefined || database.storageLimitGb === undefined) return null;
+	return database.storageLimitGb ?? fullGb;
 }

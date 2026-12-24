@@ -482,7 +482,8 @@ gets the usual upgrade options. The MCP tools `template_list`,
 | Command | Description |
 |---------|-------------|
 | `tarout db list` | List all databases |
-| `tarout db create [name]` | Create a new PostgreSQL database |
+| `tarout db create [name]` | Create a new PostgreSQL database (`--size <gb>` to choose its size) |
+| `tarout db resize <db> --size <gb>` | Change the size of a database (free, no restart) |
 | `tarout db delete <db>` | Delete a database |
 | `tarout db info <db>` | Show connection details |
 | `tarout db connect <db>` | Open database shell |
@@ -493,6 +494,9 @@ gets the usual upgrade options. The MCP tools `template_list`,
 ```bash
 # Create a PostgreSQL database (the only engine that can be created)
 tarout db create mydb
+
+# Give it 2 GB, and keep the rest of your space for other databases
+tarout db create reports --size 2
 
 # Get connection string
 tarout db info mydb

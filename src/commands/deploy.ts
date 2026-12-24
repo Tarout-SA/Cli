@@ -74,6 +74,7 @@ import {
 	AuthError,
 	analyzeDeploymentError,
 	BuildFailedError,
+	CliError,
 	DeploymentFailedError,
 	DeploymentTimeoutError,
 	findSimilar,
@@ -81,6 +82,11 @@ import {
 	InvalidArgumentError,
 	NotFoundError,
 } from "../lib/errors.js";
+import {
+	assertSizeFitsTier,
+	DATABASE_TIER_SIZE_GB,
+	parseDatabaseSizeGb,
+} from "../lib/managed-db.js";
 import {
 	box,
 	colors,
@@ -168,6 +174,7 @@ export interface DeployOptions {
 	buildCommand?: string;
 	database?: string;
 	databasePlan?: string;
+	databaseSize?: string;
 	description?: string;
 	frameworkPreset?: string;
 	installCommand?: string;
@@ -2602,6 +2609,34 @@ function explicitStorageRequested(options: DeployOptions): boolean {
 	return options.storage === true || Boolean(options.reuseStorage);
 }
 
+/**
+ * `--database-size` in GB. Commands call this first, so a bad value or a size
+ * for a database that will not be created stops before an app exists.
+ */
+export function resolveNewDatabaseSize(
+	options: Pick<
+		DeployOptions,
+		"database" | "databaseSize" | "reuseDatabase" | "skipDatabase"
+	>,
+): number | undefined {
+	const sizeGb = parseDatabaseSizeGb(options.databaseSize, "--database-size");
+	if (sizeGb === undefined) return undefined;
+	if (options.reuseDatabase) {
+		throw new InvalidArgumentError(
+			"--database-size is for a new database. To change an existing one, run `tarout db resize <db> --size <gb>`.",
+		);
+	}
+	if (
+		options.skipDatabase ||
+		options.database?.trim().toLowerCase() === "none"
+	) {
+		throw new InvalidArgumentError(
+			"--database-size needs a database, but this command was told not to create one.",
+		);
+	}
+	return sizeGb;
+}
+
 export async function configureOptionalResources(
 	client: any,
 	profile: Profile,
@@ -2631,6 +2666,13 @@ export async function configureOptionalResources(
 		);
 		if (decision.action === "reuse") {
 			await attachExistingDatabase(client, app, database, decision);
+			if (options.databaseSize) {
+				log(
+					colors.warn(
+						`${decision.name} already existed, so --database-size was not applied. Change it with: tarout db resize ${decision.name} --size ${options.databaseSize}`,
+					),
+				);
+			}
 			createdResources.push(
 				`${formatDatabaseKind(database)} ${appReused ? "attached" : "reused"} — ${decision.name} (${decision.plan})`,
 			);
@@ -2639,6 +2681,7 @@ export async function configureOptionalResources(
 				kind: database,
 				name: decision.name,
 				plan: decision.plan,
+				sizeGb: resolveNewDatabaseSize(options),
 			});
 			createdResources.push(
 				`${formatDatabaseKind(database)} (${decision.plan})`,
@@ -3113,6 +3156,8 @@ export interface ResourceTier {
 	limit: number;
 	available: number;
 	monthlyHalalas: number;
+	/** Databases only: the largest one that can be created now, in GB. */
+	maxSizeGb?: number;
 }
 
 const RESOURCE_TIER_LABEL: Record<ResourcePlan, string> = {
@@ -3149,6 +3194,7 @@ export async function loadResourceTiers(
 				limit: Number(t?.limit ?? 0),
 				available: Number(t?.available ?? 0),
 				monthlyHalalas: Number(t?.monthlyHalalas ?? 0),
+				...(typeof t?.maxSizeGb === "number" ? { maxSizeGb: t.maxSizeGb } : {}),
 			}))
 			.filter((t: ResourceTier) =>
 				RESOURCE_TIER_ORDER[kind].includes(t.tier),
@@ -3290,11 +3336,15 @@ export type DbPlanResolution =
  *     slots (→ STANDARD) with NO purchase, and keeps a free project on FREE.
  *  3. A paid project with NO creatable slot buys the plan-matched add-on
  *     (Shared→`db.standard`), then creates on the granted tier.
+ *
+ * With `sizeGb`, only a tier with room for that size is picked, and an add-on
+ * too small for it is never bought. Throws when space is left but not enough.
  */
 export async function ensureDatabasePlan(
 	// biome-ignore lint/suspicious/noExplicitAny: untyped tRPC proxy client.
 	client: any,
 	requested: ResourcePlan | undefined,
+	sizeGb?: number,
 ): Promise<DbPlanResolution> {
 	const currentPlanKey = await getCurrentPlanKeySafely(client);
 	const addonKey = dbAddonKeyForPlanFamily(currentPlanKey);
@@ -3302,22 +3352,52 @@ export async function ensureDatabasePlan(
 
 	// Explicit tier wins, except explicit FREE on a paid project → drop and resolve.
 	if (requested && !(requested === "FREE" && projectIsPaid)) {
+		if (sizeGb !== undefined) assertSizeFitsTier(requested, sizeGb);
 		return { ok: true, plan: requested };
 	}
 
 	const tiers = await loadResourceTiers(client, "database");
 	const hasCreatable = tiers.some((t) => t.canCreate);
+	if (sizeGb !== undefined && hasCreatable) {
+		const paid = tiers.filter((t) => t.canCreate && t.tier !== "FREE");
+		if (paid.length > 0) {
+			const roomGb = (t: ResourceTier) =>
+				t.maxSizeGb ?? DATABASE_TIER_SIZE_GB[t.tier] ?? 0;
+			const fitting = paid.filter((t) => roomGb(t) >= sizeGb);
+			if (fitting.length === 0) {
+				// Freeing space only helps on a tier that can hold this size at all.
+				const freeing = paid.some(
+					(t) => (DATABASE_TIER_SIZE_GB[t.tier] ?? 0) >= sizeGb,
+				)
+					? "make another database smaller with `tarout db resize`, "
+					: "";
+				const buy = purchasableDbAddonKeys(currentPlanKey).find(
+					(key) => (DATABASE_TIER_SIZE_GB[dbTierForAddonKey(key)] ?? 0) >= sizeGb,
+				);
+				throw new CliError(
+					`There is no room for a ${sizeGb} GB database. The largest you can create now is ${Math.max(...paid.map(roomGb))} GB. Choose a smaller size, ${freeing}or add space with \`tarout billing addon:buy ${buy ?? "<addon>"}\`.`,
+					ExitCode.PERMISSION_DENIED,
+				);
+			}
+			return { ok: true, plan: pickDefaultResourceTier(fitting) };
+		}
+	}
 	if (hasCreatable || !projectIsPaid) {
 		// Creatable/owned slot (incl. Dedicated's bundled db.standard) or a free
 		// project → existing tier picker default; no purchase.
-		return {
-			ok: true,
-			plan: pickDefaultResourceTier(tiers, { preferPaid: projectIsPaid }),
-		};
+		const plan = pickDefaultResourceTier(tiers, { preferPaid: projectIsPaid });
+		if (sizeGb !== undefined) assertSizeFitsTier(plan, sizeGb);
+		return { ok: true, plan };
 	}
 
 	// Paid project with no open DB slot → buy the plan-matched managed db add-on.
-	const tier = dbTierForAddonKey(addonKey as string);
+	// A size the default add-on cannot hold needs the largest one.
+	const defaultTier = dbTierForAddonKey(addonKey);
+	const buyKey =
+		sizeGb !== undefined && sizeGb > (DATABASE_TIER_SIZE_GB[defaultTier] ?? 0)
+			? "db.pro"
+			: addonKey;
+	const tier = dbTierForAddonKey(buyKey);
 
 	// Agent context (JSON / non-interactive / --yes): a paid checkout is the
 	// user's consent surface, so we must NOT auto-fire one here — that silently
@@ -3326,18 +3406,18 @@ export async function ensureDatabasePlan(
 	// mirroring `clearDeployEntitlementGate` and the storage gate. Interactive
 	// sessions fall through to the inline auto-buy + browser hand-off below.
 	if (isJsonMode() || isNonInteractiveMode() || shouldSkipConfirmation()) {
-		return { ok: false, needsConsent: true, addonKey: addonKey as string, tier };
+		return { ok: false, needsConsent: true, addonKey: buyKey, tier };
 	}
 
 	log("");
 	log(
 		colors.dim(
-			`Your plan has no open database slot — adding the cheapest tier (${addonKey}). Want a bigger tier? Cancel and run \`tarout billing addon:buy db.standard\` or \`db.pro\`. Complete payment in the browser to continue.`,
+			`Your plan has no free database space, so this adds ${buyKey}. Want a bigger tier? Cancel and run \`tarout billing addon:buy db.standard\` or \`db.pro\`. Complete payment in the browser to continue.`,
 		),
 	);
 	const result = await performBillingChange(client, {
 		kind: "addon",
-		addonKey: addonKey as string,
+		addonKey: buyKey,
 		quantity: 1,
 		wait: true,
 		timeoutMs: 600_000,
@@ -3367,11 +3447,12 @@ export async function resolveDatabasePlanOrExit(
 	// biome-ignore lint/suspicious/noExplicitAny: untyped tRPC proxy client.
 	client: any,
 	requested: ResourcePlan | undefined,
+	sizeGb?: number,
 ): Promise<ResourcePlan> {
-	const resolution = await ensureDatabasePlan(client, requested);
+	const resolution = await ensureDatabasePlan(client, requested, sizeGb);
 	if (resolution.ok) return resolution.plan;
 	if ("needsConsent" in resolution) {
-		await emitDatabaseAddonNeedsConsent(client, resolution.addonKey);
+		await emitDatabaseAddonNeedsConsent(client, resolution.addonKey, sizeGb);
 		exit(ExitCode.PERMISSION_DENIED);
 	}
 	exit(emitBillingResult(resolution.result, { label: "Database add-on" }));
@@ -3387,6 +3468,7 @@ async function emitDatabaseAddonNeedsConsent(
 	// biome-ignore lint/suspicious/noExplicitAny: untyped tRPC proxy client.
 	client: any,
 	addonKey: string,
+	sizeGb = 0,
 ): Promise<void> {
 	const [catalog, currentPlanKey] = await Promise.all([
 		fetchCatalogSafely(client) as Promise<Catalog | null>,
@@ -3400,7 +3482,10 @@ async function emitDatabaseAddonNeedsConsent(
 	// Present EVERY database tier the project can buy (cheapest first, priced) so
 	// the user chooses — never push a single expensive default. Falls back to the
 	// resolved default addon when the tier menu can't be built.
-	const dbTiers = databaseTierChoices(catalog, currentPlanKey);
+	const dbTiers = databaseTierChoices(catalog, currentPlanKey).filter(
+		(t) =>
+			(DATABASE_TIER_SIZE_GB[dbTierForAddonKey(t.addonKey)] ?? 0) >= sizeGb,
+	);
 	const buyOptions: RemedyOption[] =
 		dbTiers.length > 0
 			? dbTiers.map(dbTierBuyOption)
@@ -3444,7 +3529,12 @@ async function createAndAttachDatabase(
 	client: any,
 	profile: Profile,
 	app: AppSummary,
-	input: { kind: "postgres" | "mysql"; name: string; plan: ResourcePlan },
+	input: {
+		kind: "postgres" | "mysql";
+		name: string;
+		plan: ResourcePlan;
+		sizeGb?: number;
+	},
 ): Promise<void> {
 	const appName = generateResourceSlug(app.name, input.kind);
 	const label = input.kind === "postgres" ? "Postgres" : "MySQL";
@@ -3459,6 +3549,7 @@ async function createAndAttachDatabase(
 				dockerImage: "postgres:17",
 				organizationId: profile.organizationId,
 				plan: input.plan,
+				...(input.sizeGb === undefined ? {} : { storageGb: input.sizeGb }),
 				region: DEFAULT_REGION,
 			});
 			databaseId = created?.postgresId;
@@ -3625,7 +3716,13 @@ async function resolveDatabaseProvisioning(
 	}
 
 	if (candidates.length === 0) {
-		return buildDatabaseCreateDecision(client, app, kind, requestedPlan);
+		return buildDatabaseCreateDecision(
+			client,
+			app,
+			kind,
+			requestedPlan,
+			resolveNewDatabaseSize(options),
+		);
 	}
 
 	// Redeploy of an EXISTING app: a project DB already exists, so attach it
@@ -3644,7 +3741,13 @@ async function resolveDatabaseProvisioning(
 	}
 
 	if (isJsonMode() || shouldSkipConfirmation()) {
-		return buildDatabaseCreateDecision(client, app, kind, requestedPlan);
+		return buildDatabaseCreateDecision(
+			client,
+			app,
+			kind,
+			requestedPlan,
+			resolveNewDatabaseSize(options),
+		);
 	}
 
 	const label = formatDatabaseKind(kind);
@@ -3673,7 +3776,11 @@ async function resolveDatabaseProvisioning(
 	);
 
 	if (picked === "__create__") {
-		const plan = await resolveDatabasePlanOrExit(client, requestedPlan);
+		const plan = await resolveDatabasePlanOrExit(
+			client,
+			requestedPlan,
+			resolveNewDatabaseSize(options),
+		);
 		return {
 			action: "create",
 			plan,
@@ -4220,8 +4327,9 @@ async function buildDatabaseCreateDecision(
 	app: AppSummary,
 	kind: "postgres" | "mysql",
 	requestedPlan: ResourcePlan | undefined,
+	sizeGb?: number,
 ): Promise<Extract<DatabaseDecision, { action: "create" }>> {
-	const plan = await resolveDatabasePlanOrExit(client, requestedPlan);
+	const plan = await resolveDatabasePlanOrExit(client, requestedPlan, sizeGb);
 	return {
 		action: "create",
 		plan,
@@ -4927,6 +5035,10 @@ export function registerDeployCommands(program: Command) {
 			"--database-plan <plan>",
 			"Database plan: free, basic, plus, starter, standard, or pro (defaults to this project's entitled tier)",
 		)
+		.option(
+			"--database-size <gb>",
+			"Size of a newly created database in whole GB (defaults to all the space still free in its tier)",
+		)
 		.option("--skip-database", "Deploy without provisioning a database")
 		.option("--storage", "Provision file storage and attach it to the app")
 		.option(
@@ -4976,6 +5088,8 @@ export function registerDeployCommands(program: Command) {
 		)
 		.action(async (appIdentifier, options: DeployOptions) => {
 			try {
+				resolveNewDatabaseSize(options);
+
 				// Onboarding step 0: in agent mode, grant the agent permission to run
 				// tarout commands (idempotent) before deploying.
 				ensureAgentSetup(process.cwd(), options.agentSetup === false);

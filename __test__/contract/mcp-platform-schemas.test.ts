@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { DATABASE_TIER_SIZE_GB } from "../../src/lib/managed-db";
 
 /**
  * Resolve the platform checkout portably — never assume a single machine's
@@ -367,6 +368,16 @@ describe.skipIf(!siblingPresent)("MCP payloads ↔ platform Zod schemas", () => 
 				expectValid: true,
 			},
 			{
+				id: "db_create.postgres.sized",
+				schema: "apiCreatePostgres",
+				payload: await capture(
+					"db_create",
+					{ type: "postgres", name: "Small DB", plan: "STARTER", storageGb: 2 },
+					"postgres.create",
+				),
+				expectValid: true,
+			},
+			{
 				id: "env_set",
 				schema: "apiImportEnvVariables",
 				payload: await capture(
@@ -590,6 +601,7 @@ describe.skipIf(!siblingPresent)("MCP payloads ↔ platform Zod schemas", () => 
 				"billing_upgrade.planQuantity",
 				"db_create.postgres",
 				"db_create.postgres.free",
+				"db_create.postgres.sized",
 				"env_push",
 				"env_set",
 				"env_unset.multi",
@@ -598,6 +610,18 @@ describe.skipIf(!siblingPresent)("MCP payloads ↔ platform Zod schemas", () => 
 				"negative.app_create-bad-plan",
 			].sort(),
 		);
+	});
+
+	it("knows the platform's real database sizes", () => {
+		const source = readFileSync(
+			`${PLATFORM_SRC}/server/constants/billing-pricing.ts`,
+			"utf8",
+		);
+		const plans = source.slice(source.indexOf("export const DATABASE_PLANS"));
+		for (const [tier, sizeGb] of Object.entries(DATABASE_TIER_SIZE_GB)) {
+			const block = plans.slice(plans.indexOf(`\n\t${tier}: {`));
+			expect(/storageGb: ([\d.]+)/.exec(block)?.[1], tier).toBe(String(sizeGb));
+		}
 	});
 
 	it("the platform validator ran and returned a full procedure map", () => {
@@ -613,6 +637,7 @@ describe.skipIf(!siblingPresent)("MCP payloads ↔ platform Zod schemas", () => 
 		"app_create",
 		"db_create.postgres",
 		"db_create.postgres.free",
+		"db_create.postgres.sized",
 		"env_set",
 		"env_push",
 		"env_unset.single",

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-24
+
+### Added
+
+- **Choose a database's size.** `tarout db create --size <gb>` gives a new
+  database part of your database space instead of everything still free, so one
+  plan can hold several small databases. The CLI picks a tier with room for the
+  size, and never offers to buy an add-on too small for it. `tarout deploy`,
+  `tarout up` and `tarout init` take the same choice as `--database-size <gb>`,
+  and the MCP tool `db_create` takes it as `storageGb`.
+- **`tarout db resize <db> --size <gb>`**: change the size of an existing
+  PostgreSQL database. It is free and nothing restarts.
+- `tarout db info` shows the size of a paid database.
+
 ## [1.16.0] - 2026-12-24
 
 ### Added
