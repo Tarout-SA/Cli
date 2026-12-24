@@ -1367,6 +1367,98 @@ export function registerDbCommands(program: Command) {
 			}
 		});
 
+	// ── Extensions (Postgres) ─────────────────────────────────────────────────────
+	const extensions = db
+		.command("extensions")
+		.description("List and enable PostgreSQL extensions such as pgvector");
+
+	extensions
+		.command("list")
+		.argument("<db>", "Postgres database ID or name")
+		.description("List the extensions a database can use")
+		.action(async (dbIdentifier) => {
+			try {
+				if (!isLoggedIn()) throw new AuthError();
+				const client = getApiClient();
+				const { dbSummary, available } = await loadDatabaseExtensions(
+					client,
+					dbIdentifier,
+				);
+				succeedSpinner();
+				if (isJsonMode()) {
+					outputData({ id: dbSummary.id, extensions: available });
+					return;
+				}
+				log("");
+				table(
+					["EXTENSION", "ENABLED", "VERSION"],
+					available.map((e) => [
+						colors.cyan(e.name),
+						e.installedVersion ? colors.success("yes") : "no",
+						e.installedVersion ?? "-",
+					]),
+				);
+				log("");
+				log(
+					colors.dim(
+						`Enable one with: tarout db extensions enable ${dbSummary.name} <extension>`,
+					),
+				);
+			} catch (err) {
+				failSpinner();
+				handleError(err);
+			}
+		});
+
+	extensions
+		.command("enable")
+		.argument("<db>", "Postgres database ID or name")
+		.argument("<extension>", "Extension name, for example vector (pgvector)")
+		.description("Enable an extension on a database")
+		.action(async (dbIdentifier, requested) => {
+			try {
+				if (!isLoggedIn()) throw new AuthError();
+				const client = getApiClient();
+				const { dbSummary, available } = await loadDatabaseExtensions(
+					client,
+					dbIdentifier,
+				);
+				const name = normalizeExtensionName(requested);
+				const match = available.find((e) => e.name === name);
+				if (!match) {
+					throw new CliError(
+						`The extension "${requested}" is not available on this database. See the full list with \`tarout db extensions list ${dbSummary.name}\`.`,
+						ExitCode.INVALID_ARGUMENTS,
+						findSimilar(
+							name,
+							available.map((e) => e.name),
+						),
+					);
+				}
+				const alreadyEnabled = match.installedVersion !== null;
+				if (alreadyEnabled) {
+					succeedSpinner(`${name} is already enabled on ${dbSummary.name}.`);
+				} else {
+					startSpinner(`Enabling ${name}...`);
+					await client.postgres.enableExtension.mutate({
+						postgresId: dbSummary.id,
+						extension: name,
+					} as any);
+					succeedSpinner(`${name} is enabled on ${dbSummary.name}.`);
+				}
+				if (isJsonMode())
+					outputData({
+						enabled: true,
+						alreadyEnabled,
+						id: dbSummary.id,
+						extension: name,
+					});
+			} catch (err) {
+				failSpinner();
+				handleError(err);
+			}
+		});
+
 	// ── Rotate the password (Postgres) ────────────────────────────────────────────
 	db.command("rotate-password")
 		.argument("<db>", "Postgres database ID or name")
@@ -2224,6 +2316,44 @@ function findDatabase(
 			db.id.startsWith(identifier) ||
 			db.name.toLowerCase() === lowerIdentifier,
 	);
+}
+
+interface DatabaseExtension {
+	name: string;
+	installedVersion: string | null;
+}
+
+/** pgvector is the project's name; PostgreSQL knows the extension as `vector`. */
+function normalizeExtensionName(value: string): string {
+	const name = value.trim().toLowerCase();
+	return name === "pgvector" ? "vector" : name;
+}
+
+async function loadDatabaseExtensions(
+	client: ReturnType<typeof getApiClient>,
+	dbIdentifier: string,
+) {
+	startSpinner("Finding database...");
+	const allDbs = await getAllDatabases(client);
+	const dbSummary = findDatabase(allDbs, dbIdentifier);
+	if (!dbSummary) throw new NotFoundError("Database", dbIdentifier);
+	if (dbSummary.type !== "postgres") {
+		throw new CliError(
+			"Extensions are only supported for PostgreSQL databases.",
+			ExitCode.INVALID_ARGUMENTS,
+		);
+	}
+	startSpinner("Fetching extensions...");
+	const result = (await client.postgres.listExtensions.query({
+		postgresId: dbSummary.id,
+	} as any)) as { supported: boolean; extensions: DatabaseExtension[] };
+	if (!result.supported) {
+		throw new CliError(
+			"Extensions can only be managed on Tarout managed databases.",
+			ExitCode.INVALID_ARGUMENTS,
+		);
+	}
+	return { dbSummary, available: result.extensions };
 }
 
 function formatDate(date: Date | string): string {

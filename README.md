@@ -487,6 +487,8 @@ gets the usual upgrade options. The MCP tools `template_list`,
 | `tarout db info <db>` | Show connection details |
 | `tarout db connect <db>` | Open database shell |
 | `tarout db external-access <db>` | Turn external access on or off (always TLS) |
+| `tarout db extensions list <db>` | List PostgreSQL extensions and which are enabled |
+| `tarout db extensions enable <db> <extension>` | Enable an extension such as `vector` (pgvector) |
 
 ```bash
 # Create a PostgreSQL database (the only engine that can be created)

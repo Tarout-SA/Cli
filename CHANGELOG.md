@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.16.0] - 2026-12-08
+## [1.16.0] - 2026-12-24
 
 ### Added
 
+- **`tarout db extensions list`** and **`tarout db extensions enable`**: see and
+  turn on PostgreSQL extensions such as pgvector and PostGIS on a managed
+  database. `pgvector` is accepted as another name for `vector`, and enabling
+  an extension that is already on changes nothing.
 - **The CLI now reaches every customer-facing platform capability.** An audit
   against the platform's own `surface-scope.ts` found 104 exposed tRPC
   procedures with no command, not from any decision, just drift. All of them
