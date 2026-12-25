@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -9,11 +10,10 @@ export default defineConfig({
 		include: ["__test__/**/*.test.ts"],
 		exclude: ["**/node_modules/**", "**/dist/**", "__test__/bun/**"],
 		setupFiles: ["./__test__/setup-browser-safety.ts"],
-		// Single fork — the suite is small and this keeps it from spawning a fork
-		// per file and pegging the machine.
+		// Half the cores, at most 4, so the suite does not peg the machine while
+		// other agent sessions are working on it.
 		pool: "forks",
-		maxWorkers: 1,
-		fileParallelism: false,
+		maxWorkers: Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))),
 		// Unit tests must never launch external applications. Browser-specific
 		// behavior lives under __test__/bun, where the `open` package is mocked.
 		env: { TAROUT_NO_BROWSER: "1" },
