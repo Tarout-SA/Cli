@@ -9,6 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getApiClient } from "../../lib/api.js";
 import { getApiUrl } from "../../lib/config.js";
+import { describeProcedure } from "../../lib/procedure-schema.js";
 import {
 	fetchManifestFresh,
 	loadManifest,
@@ -161,9 +162,7 @@ export function registerCallTools(server: McpServer): void {
 		},
 		async ({ procedure }) =>
 			await withAuth(async () => {
-				const cached = await describeCache();
-				const key = procedure.replace(/\./g, "__");
-				const found = cached.get(key);
+				const found = await describeProcedure(procedure);
 				if (!found) {
 					throw Object.assign(new Error(`Unknown procedure: ${procedure}`), {
 						code: "NOT_FOUND",
@@ -172,43 +171,4 @@ export function registerCallTools(server: McpServer): void {
 				return found;
 			}, procedure),
 	);
-}
-
-// Module-local cache of the hosted `/api/mcp` tools/list response. Fetched
-// on first use and reused for the process lifetime — the hosted endpoint's
-// tool surface only changes on server redeploys.
-// biome-ignore lint/suspicious/noExplicitAny: MCP tool objects are untyped here.
-let describeCachePromise: Promise<Map<string, any>> | undefined;
-
-// biome-ignore lint/suspicious/noExplicitAny: MCP tool objects are untyped here.
-async function describeCache(): Promise<Map<string, any>> {
-	if (describeCachePromise) return describeCachePromise;
-	describeCachePromise = (async () => {
-		const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-		const { StreamableHTTPClientTransport } = await import(
-			"@modelcontextprotocol/sdk/client/streamableHttp.js"
-		);
-		const { getToken } = await import("../../lib/config.js");
-		const token = getToken() ?? "";
-		const client = new Client(
-			{ name: "tarout-mcp-describe", version: "0" },
-			{ capabilities: {} },
-		);
-		const transport = new StreamableHTTPClientTransport(
-			new URL(`${getApiUrl()}/api/mcp`),
-			{ requestInit: { headers: token ? { "x-api-key": token } : {} } },
-		);
-		await withTimeout(client.connect(transport), "MCP connect");
-		const list = await withTimeout(client.listTools(), "MCP tools/list");
-		await client.close();
-		// biome-ignore lint/suspicious/noExplicitAny: MCP tool objects are untyped here.
-		const map = new Map<string, any>();
-		for (const tool of list.tools) map.set(tool.name, tool);
-		return map;
-	})().catch((err) => {
-		// Reset on failure so a transient network error doesn't poison the cache.
-		describeCachePromise = undefined;
-		throw err;
-	});
-	return describeCachePromise;
 }

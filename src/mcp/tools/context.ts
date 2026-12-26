@@ -63,7 +63,7 @@ export function registerContextTools(server: McpServer): void {
 		{
 			title: "Current org / project + link info",
 			description:
-				"Returns the whoami identity, the active organization / project, and whether the given directory is linked to an app via .tarout/project.json.",
+				"Returns the whoami identity, the active organization / project, and whether the given directory is linked to an app via .tarout/project.json. Other tools act on this same account only when given the folder as projectDir.",
 			inputSchema: { path },
 			annotations: { readOnlyHint: true },
 		},

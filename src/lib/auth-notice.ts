@@ -16,6 +16,7 @@
  */
 
 import { getGlobalProfile } from "./config.js";
+import { claimNotice } from "./notice-throttle.js";
 import { colors, isJsonMode, isQuietMode, warn } from "./output.js";
 import { describeProjectCredentialSwitch } from "./project-auth.js";
 import { stringifyJson } from "../utils/json.js";
@@ -38,10 +39,15 @@ export function announceProjectCredential(): void {
 
 	if (isJsonMode()) {
 		if (isQuietMode()) return;
+		// Hourly rather than daily: this one says which account is being used.
+		const key = `credential:${change.path}:${change.projectEmail}:${change.globalEmail}`;
+		if (!claimNotice(key, 60 * 60 * 1000)) return;
 		console.error(
 			stringifyJson({
 				type: "event",
 				event: "project_credential_active",
+				// A terminal shows both streams together, so say which one this is.
+				stream: "stderr",
 				userEmail: change.projectEmail,
 				globalUserEmail: change.globalEmail,
 				credentialPath: change.path,
@@ -54,7 +60,7 @@ export function announceProjectCredential(): void {
 		`Using this project's credential (${change.projectEmail}), not your machine-wide login (${change.globalEmail}).`,
 	);
 	console.error(
-		colors.dim(`  ${change.path} — pass --global-auth to use the machine-wide login.`),
+		colors.dim(`  ${change.path}: pass --global-auth to use the machine-wide login.`),
 	);
 }
 

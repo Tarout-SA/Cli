@@ -60,6 +60,7 @@ import {
 	commandRequiresProject,
 } from "./lib/command-gates.js";
 import { getCurrentProfile, isLoggedIn } from "./lib/config.js";
+import { markDashIds, unmarkDashIds } from "./lib/dash-ids.js";
 import { handleError } from "./lib/errors.js";
 import { outputError, setGlobalOptions } from "./lib/output.js";
 import { setGlobalAuthOnly } from "./lib/project-auth.js";
@@ -95,6 +96,7 @@ program
 		"Act on this project for this invocation (overrides the saved project)",
 	)
 	.hook("preAction", async (thisCommand, actionCommand) => {
+		unmarkDashIds(actionCommand);
 		const opts = thisCommand.opts();
 
 		// Must run before anything reads a credential: this is the documented
@@ -311,6 +313,6 @@ program.configureOutput({
 // internally and exit, so this catch is the hook's safety net. The argv is run
 // through `normalizeEnvCommandArgs` first so the original documented env syntax
 // is rewritten before Commander resolves nested subcommands.
-program.parseAsync(normalizeEnvCommandArgs(process.argv)).catch((err) =>
-	handleError(err),
-);
+program
+	.parseAsync(markDashIds(normalizeEnvCommandArgs(process.argv)))
+	.catch((err) => handleError(err));

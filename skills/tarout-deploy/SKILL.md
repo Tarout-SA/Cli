@@ -21,7 +21,16 @@ curl -fsSL https://tarout.sa/install.sh | sh    # or: npm install -g @tarout/cli
 tarout agent init --agent claude
 ```
 
+If the shell says `tarout: command not found`, it is usually installed but not on this shell's PATH. Look before installing: `ls ~/.nvm/versions/node/*/bin/tarout ~/.bun/bin/tarout ~/.local/bin/tarout /opt/homebrew/bin/tarout 2>/dev/null`, then run it with its folder first on PATH: `PATH="<that folder>:$PATH" tarout ...`. Install only when that finds nothing.
+
 The CLI self-updates on `up`/`deploy` when a newer version is published (opt out: `--no-update-check`).
+
+## Reading and changing things
+
+- **JSON:** with `--json`, stdout is exactly one JSON envelope (`up` and `deploy` stream lines; read the last). Notices go to stderr, so parse stdout alone: `tarout --json apps list | jq '.data'`. Never add `2>&1` to a command you parse, and no filtering is needed.
+- **No command for it?** Find the procedure with `tarout call --list <word>`, read its input with `tarout call <router.procedure> --describe`, then call it once with `--input '{...}'`. Never send `{}` or guessed keys to a mutation to learn its input from the error: that is a write against a live resource. App settings are split over several procedures (health check, build and release settings: `application.saveBuildConfig`; name and description: `application.update`), so list `application` before concluding a setting is unavailable.
+- **Database connection details:** `tarout db credentials <db>` (password masked; `--reveal` prints it). `tarout db info <db> --json` contains the password.
+- **Not found, but the user says it exists?** Check the account first with `tarout whoami`. The CLI uses the `.tarout/auth.json` of the folder it runs in; the MCP server uses the folder it was started in, unless a tool call passes `projectDir`. Point either at the project's folder instead of trying other names.
 
 ## Deploy
 

@@ -9,6 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
 	manifest: [] as Array<{ path: string; type: string }>,
+	mutate: vi.fn(),
+}));
+
+vi.mock("../src/lib/procedure-schema.js", () => ({
+	describeProcedure: async (path: string) =>
+		path === "application.update"
+			? { name: path, inputSchema: { required: ["applicationId"] } }
+			: undefined,
 }));
 
 vi.mock("../src/lib/config.js", () => ({
@@ -17,7 +25,7 @@ vi.mock("../src/lib/config.js", () => ({
 }));
 
 vi.mock("../src/lib/api.js", () => ({
-	getApiClient: () => ({}),
+	getApiClient: () => ({ application: { update: { mutate: m.mutate } } }),
 }));
 
 vi.mock("../src/lib/surface-manifest.js", () => ({
@@ -86,5 +94,33 @@ describe("tarout call — exit codes", () => {
 	it("exits INVALID_ARGUMENTS (2) for malformed --input JSON", async () => {
 		m.manifest = [{ path: "application.all", type: "query" }];
 		expect(await runCall(["application.all", "--input", "{bad json"])).toBe(2);
+	});
+});
+
+describe("tarout call --describe", () => {
+	it("prints the input schema and never calls the procedure", async () => {
+		m.manifest = [{ path: "application.update", type: "mutation" }];
+		const out = vi.spyOn(console, "log").mockImplementation(() => {});
+		setGlobalOptions({ ...RESET, json: true });
+		const program = new Command();
+		registerCallCommand(program);
+		await program.parseAsync([
+			"node",
+			"tarout",
+			"call",
+			"application.update",
+			"--describe",
+		]);
+		expect(JSON.parse(String(out.mock.calls[0]?.[0])).data).toMatchObject({
+			procedure: "application.update",
+			type: "mutation",
+			inputSchema: { required: ["applicationId"] },
+		});
+		expect(m.mutate).not.toHaveBeenCalled();
+	});
+
+	it("exits NOT_FOUND (4) when the platform publishes no schema", async () => {
+		m.manifest = [{ path: "application.other", type: "query" }];
+		expect(await runCall(["application.other", "--describe"])).toBe(4);
 	});
 });

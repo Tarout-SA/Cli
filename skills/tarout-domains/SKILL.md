@@ -5,7 +5,7 @@ description: Connect custom domains to Tarout applications: DNS records, verific
 
 # Custom domains on Tarout
 
-External (customer-owned) domains connect through exactly one flow: **add-external → DNS records → verify → link to app**. TLS certificates are issued automatically after the records propagate. (`tarout domains link` is retired and always rejected; hostnames under a Tarout-registered/purchased domain use `tarout domains app link-registered` instead.)
+External (customer-owned) domains connect through exactly one flow: **add-external → DNS records → verify → link to app**. TLS certificates are issued automatically after the records propagate. Hostnames under a domain bought through Tarout skip the DNS steps: use `tarout domains app link-registered`.
 
 ## The flow
 
@@ -19,10 +19,11 @@ tarout --json domains instructions www.example.com
 # 3. After the user adds the records, poll until verified (~DNS propagation + cert issuance):
 tarout --json domains wait-verified www.example.com --timeout 1800 --interval 10
 
-# 4. Attach to the app. --domain-id is the domainId from the instructions/wait-verified
-#    output (NOT the one returned by add-external, which uses a different ID space); --app-id from `tarout apps list`.
-tarout --json domains app link-to-app --domain-id <domain-id> --app-id <app-id>
+# 4. Attach to the app, by name:
+tarout --json domains link <app> www.example.com
 ```
+
+Step 4 needs a verified domain; before that it is refused. (`domains app link-to-app --domain-id` does the same by id. The id returned by `add-external` belongs to a different record and does not work there.)
 
 Records the user creates (step 2 returns them exactly):
 
@@ -31,6 +32,7 @@ Records the user creates (step 2 returns them exactly):
 
 ## Troubleshooting
 
+- **"setup did not finish", `CONFLICT`, or "refresh in a few minutes"**: Tarout already has the domain and is finishing the setup itself, in the background. Nothing you run speeds it up, and adding it again fails. Check `tarout --json domains instructions <domain>` once; if it still has no records, stop there. Tell the user plainly that the domain is not live, that Tarout is retrying the setup, and which command to run later. Do not loop, sleep, or re-add it, and do not run `verify` or `link` before there are DNS records.
 - **Verification stuck**: confirm the records match `tarout domains instructions` exactly (relative names: `www`, not `www.example.com.example.com`); the ownership TXT must stay until verification completes.
 - **CAA block**: if verification reports a CAA error, relay the exact CAA record the output provides; the user's existing CAA records are blocking the certificate authority.
 - **Root domain on Cloudflare not activating**: the root CNAME is almost certainly DNS-only. It must be Proxied (orange cloud).

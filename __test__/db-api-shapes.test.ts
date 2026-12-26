@@ -531,3 +531,44 @@ describe("db preview", () => {
 		});
 	}
 });
+
+describe("db credentials", () => {
+	const client = () =>
+		clientWith({
+			one: {
+				query: async () => ({
+					...PG,
+					databaseName: "app",
+					databaseUser: "app_u",
+					databasePassword: "s3cret-pw",
+					externalAccessEnabled: true,
+					externalPublicAccess: true,
+					externalPoolerHost: "db.example.test",
+					externalPoolerPort: 6543,
+				}),
+			},
+		});
+
+	it("masks the password unless --reveal is passed", async () => {
+		h.client = client();
+		await run(["db", "credentials", "main"], { json: true });
+		expect(stdout.join("\n") + stderr.join("\n")).not.toContain("s3cret-pw");
+		expect(JSON.parse(stdout[0] as string).data).toMatchObject({
+			host: "db.example.test",
+			port: 6543,
+			database: "app",
+			user: "app_u",
+			sslmode: "require",
+		});
+
+		stdout.length = 0;
+		await run(["db", "credentials", "main", "--reveal"], { json: true });
+		expect(JSON.parse(stdout[0] as string).data.password).toBe("s3cret-pw");
+	});
+
+	it("exits NOT_FOUND for an unknown database", async () => {
+		h.client = client();
+		await run(["db", "credentials", "nope"], { json: true });
+		expect(exitCodes[0]).toBe(4);
+	});
+});
