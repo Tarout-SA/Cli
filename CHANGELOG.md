@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`tarout call <procedure> --describe`** prints a procedure's input schema
+  without calling it, so nobody has to send a guessed input to a live mutation
+  to learn its fields.
+- **`tarout db credentials <db>`** shows the host, port, database and user with
+  the password masked. `--reveal` prints it.
+- **MCP tools take an optional `projectDir`**, the folder whose Tarout login to
+  use. A server started above a project's folder could only reach the
+  machine-wide account.
+- `tarout deploy --app <app>` works like the `[app]` argument, as in `tarout up`.
+
+### Changed
+
+- With `--json`, the `agent_setup_required` notice appears once a day per
+  project and `project_credential_active` once an hour, instead of on every
+  command. Both now carry `"stream": "stderr"`; stdout is still one envelope.
+- An MCP lookup that finds nothing now names the account the server is signed in
+  to, because the usual cause is a server started outside the project's folder.
+
+### Fixed
+
+- Ids that start with `-` (about 1 in 64) are no longer read as an unknown
+  option, for example in `tarout deploy:logs`.
+- The domains skill said `tarout domains link` was retired. It works.
+
 ## [1.17.0] - 2026-12-24
 
 ### Added

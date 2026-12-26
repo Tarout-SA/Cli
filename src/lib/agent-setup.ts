@@ -12,6 +12,7 @@
 
 import { stringifyJson } from "../utils/json.js";
 import { hasTaroutAgentConfig, scaffoldAgentConfig } from "./agent-scaffold.js";
+import { claimNotice } from "./notice-throttle.js";
 import {
 	colors,
 	isJsonMode,
@@ -68,10 +69,13 @@ export function emitAgentSetupHint(cwd: string): void {
 		// shape on stderr for agents that watch the error stream. Silent in quiet
 		// mode, matching outputJsonLine.
 		if (isQuietMode()) return;
+		// Once a day per project: repeated on every command it is noise.
+		if (!claimNotice(`agent-setup:${cwd}`, 24 * 60 * 60 * 1000)) return;
 		console.error(
 			stringifyJson({
 				type: "event",
 				event: "agent_setup_required",
+				stream: "stderr",
 				hint: SETUP_HINT,
 			}),
 		);

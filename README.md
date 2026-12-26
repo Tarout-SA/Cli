@@ -534,8 +534,8 @@ Root domains (`example.com`) connect only when the domain's DNS is hosted on
 Cloudflare: the CLI instructs a root CNAME that must be set to **Proxied
 (orange cloud)**. On other DNS providers, connect `www.example.com` and
 redirect the root to it. Hostnames under a Tarout-registered domain use
-`tarout domains app link-registered` instead (`domains link` is retired and
-always rejected by the platform).
+`tarout domains app link-registered` instead. Once a domain is verified,
+`tarout domains link <app> <domain>` attaches it by name.
 
 ### Scheduled Tasks (cron)
 

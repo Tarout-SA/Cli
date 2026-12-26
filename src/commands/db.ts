@@ -764,6 +764,62 @@ export function registerDbCommands(program: Command) {
 			}
 		});
 
+	// Connection details without the password unless it is asked for. `info
+	// --json` returns the whole record, password included, so callers wrote their
+	// own masking to keep it out of a log or an agent transcript.
+	db.command("credentials")
+		.argument("<db>", "Database ID or name")
+		.description("Show connection details (password masked unless --reveal)")
+		.option("--reveal", "Include the password")
+		.action(async (dbIdentifier, options: { reveal?: boolean }) => {
+			try {
+				if (!isLoggedIn()) throw new AuthError();
+				const client = getApiClient();
+				startSpinner("Fetching connection details...");
+				const allDbs = await getAllDatabases(client);
+				const summary = findDatabase(allDbs, dbIdentifier);
+				if (!summary) {
+					throw new NotFoundError(
+						"Database",
+						dbIdentifier,
+						findSimilar(
+							dbIdentifier,
+							allDbs.map((d) => d.name),
+						),
+					);
+				}
+				const details =
+					summary.type === "postgres"
+						? await client.postgres.one.query({ postgresId: summary.id })
+						: await client.mysql.one.query({ mysqlId: summary.id });
+				const endpoint = requireExternalDatabaseEndpoint(summary.type, details);
+				succeedSpinner();
+
+				const result = {
+					name: summary.name,
+					type: summary.type,
+					host: endpoint.host,
+					port: endpoint.port,
+					database: details.databaseName,
+					user: details.databaseUser,
+					password: options.reveal ? details.databasePassword : "********",
+					// External Postgres access is TLS-only.
+					...(summary.type === "postgres" ? { sslmode: "require" } : {}),
+				};
+				if (isJsonMode()) {
+					outputData(result);
+					return;
+				}
+				for (const [key, value] of Object.entries(result)) {
+					log(`${key}: ${value}`);
+				}
+				if (!options.reveal) log(colors.dim("Show the password: --reveal"));
+			} catch (err) {
+				failSpinner();
+				handleError(err);
+			}
+		});
+
 	// Restart / stop a database. Both used to call changeStatus, which only
 	// writes a status column: nothing is stopped or restarted, FREE databases
 	// are refused, and a paid database would read "stopped" while it keeps

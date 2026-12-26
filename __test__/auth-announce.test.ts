@@ -2,6 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The throttle keeps its record in the real home folder.
+vi.mock("../src/lib/notice-throttle.js", () => ({ claimNotice: () => true }));
+
 import { announceAuthUrl } from "../src/commands/auth";
 import { emitAgentSetupHint } from "../src/lib/agent-setup";
 import { setGlobalOptions } from "../src/lib/output";

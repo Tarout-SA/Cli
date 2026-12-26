@@ -5017,6 +5017,7 @@ export function registerDeployCommands(program: Command) {
 	program
 		.command("deploy")
 		.argument("[app]", "Application ID or name")
+		.option("--app <app>", "Same as the [app] argument (matches `tarout up`)")
 		.description("Deploy an application")
 		.option("--api-url <url>", "Custom API URL", "https://tarout.sa")
 		.option(
@@ -5088,6 +5089,7 @@ export function registerDeployCommands(program: Command) {
 		)
 		.action(async (appIdentifier, options: DeployOptions) => {
 			try {
+				appIdentifier ??= (options as DeployOptions & { app?: string }).app;
 				resolveNewDatabaseSize(options);
 
 				// Onboarding step 0: in agent mode, grant the agent permission to run

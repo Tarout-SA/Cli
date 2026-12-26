@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	AuthError,
 	CliError,
+	NotFoundError,
 	DeploymentFailedError,
 } from "../../src/lib/errors";
 import {
@@ -20,12 +21,18 @@ vi.mock("../../src/lib/config", () => ({
 	isLoggedIn: vi.fn(),
 	getToken: () => "tok",
 	getApiUrl: () => "https://api.test",
+	getCurrentProfile: () => ({
+		userEmail: "dev@example.test",
+		organizationName: "Harbor",
+		projectName: "Main",
+	}),
 }));
 vi.mock("../../src/lib/api", () => ({
 	getApiClient: vi.fn(),
 	resetApiClient: vi.fn(),
 }));
 
+import { getCredentialResolutionDir } from "../../src/lib/project-auth";
 import * as apiModule from "../../src/lib/api";
 // The plan's brief used a TypeScript cast on the identifier — not valid ES import
 // syntax. We keep the intent (grab the mocked references) via namespace imports
@@ -76,6 +83,14 @@ describe("toEnvelope", () => {
 		const e = toEnvelope(new CliError("nope", "NOT_FOUND"));
 		expect(e.code).toBe("NOT_FOUND");
 		expect(e.error).toBe("nope");
+	});
+
+	it("names the signed-in account when a lookup finds nothing", () => {
+		const e = toEnvelope(new NotFoundError("Postgres database", "harbor-db"));
+		expect(e.code).toBe("NOT_FOUND");
+		expect(e.remediation).toMatch(
+			/signed in as dev@example\.test \(organization "Harbor", project "Main"\)/,
+		);
 	});
 
 	it("maps DeploymentFailedError and preserves deploymentId", () => {
@@ -190,6 +205,55 @@ describe("exit guard", () => {
 		};
 		expect(second.isError).toBeUndefined();
 		expect(JSON.parse(second.content[0].text)).toEqual({ ok: true });
+	});
+});
+
+describe("projectDir", () => {
+	function register(name: string, config: unknown, handler: unknown) {
+		// biome-ignore lint/suspicious/noExplicitAny: minimal fake McpServer.
+		const tools: Record<string, { config: any; handler: any }> = {};
+		const server = {
+			registerTool: (n: string, c: unknown, h: unknown) => {
+				tools[n] = { config: c, handler: h };
+			},
+		};
+		// biome-ignore lint/suspicious/noExplicitAny: fake server stands in for McpServer.
+		guardServerHandlers(server as any);
+		// biome-ignore lint/suspicious/noExplicitAny: fake server stands in for McpServer.
+		(server as any).registerTool(name, config, handler);
+		return tools[name] as (typeof tools)[string];
+	}
+
+	it("resolves the credential from the given folder for that call only", async () => {
+		const seen: unknown[] = [];
+		const tool = register("db_list", {}, async (extra: unknown) => {
+			seen.push(getCredentialResolutionDir(), extra);
+			return okResult({});
+		});
+		expect(tool.config.inputSchema.projectDir).toBeDefined();
+		await tool.handler({ projectDir: "/usr" }, "extra");
+		await tool.handler({}, "extra");
+		expect(seen).toEqual(["/usr", "extra", process.cwd(), "extra"]);
+	});
+
+	it("hides projectDir from the tool and keeps its other arguments", async () => {
+		const handler = vi.fn(async () => okResult({}));
+		const tool = register("db_info", { inputSchema: { db: {} } }, handler);
+		await tool.handler({ db: "main", projectDir: "/usr" }, "extra");
+		expect(handler).toHaveBeenCalledWith({ db: "main" }, "extra");
+	});
+
+	it("refuses a folder that does not exist instead of using another account", async () => {
+		const handler = vi.fn();
+		const tool = register("db_info", { inputSchema: {} }, handler);
+		const res = await tool.handler({ projectDir: "/no/such/folder" });
+		expect(JSON.parse(res.content[0].text).code).toBe("INVALID_ARGUMENTS");
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it("leaves tools that already take a project path alone", () => {
+		const tool = register("deploy", { inputSchema: {} }, async () => {});
+		expect(tool.config.inputSchema.projectDir).toBeUndefined();
 	});
 });
 

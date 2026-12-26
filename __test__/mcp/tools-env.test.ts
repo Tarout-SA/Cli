@@ -7,6 +7,7 @@ vi.mock("../../src/lib/config", () => ({
 	isLoggedIn: () => true,
 	getToken: () => "tok",
 	getApiUrl: () => "https://api.test",
+	getCurrentProfile: () => null,
 }));
 
 const fakeClient = {

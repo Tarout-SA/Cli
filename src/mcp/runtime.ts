@@ -6,9 +6,12 @@
  * that writes to stdout (outputJsonLine / promptOrEmit / emitNeedsUpgrade).
  * They return one of the two shapes below via okResult()/errorResult().
  */
+import { existsSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 import { getApiClient } from "../lib/api.js";
-import { isLoggedIn } from "../lib/config.js";
+import { getCurrentProfile, isLoggedIn } from "../lib/config.js";
 import {
 	getCredentialResolutionDir,
 	resetProjectAuthCache,
@@ -113,6 +116,75 @@ function wrapToolHandler(
 }
 
 /**
+ * A lookup that finds nothing is often a lookup in the wrong account: the
+ * server resolves its credential from the folder it was started in. Name the
+ * account, so the caller checks that before trying other spellings.
+ */
+function notFoundRemediation(): string | undefined {
+	const profile = getCurrentProfile();
+	if (!profile?.userEmail) return undefined;
+	const where = [
+		profile.organizationName && `organization "${profile.organizationName}"`,
+		profile.projectName && `project "${profile.projectName}"`,
+	]
+		.filter(Boolean)
+		.join(", ");
+	return `This MCP server is signed in as ${profile.userEmail}${where ? ` (${where})` : ""}. If the resource belongs to another account, a different name or id will not find it: pass projectDir, the folder that holds that project's .tarout/auth.json.`;
+}
+
+/** These already take a `path` that names the project folder. */
+const TAKES_PROJECT_PATH = new Set([
+	"context_status",
+	"context_switch",
+	"link_app",
+	"unlink_app",
+	"deploy",
+]);
+
+const projectDirSchema = z
+	.string()
+	.optional()
+	.describe(
+		"Project folder whose Tarout login to use (absolute path). Default: the folder this server was started in. Pass it when the project lives elsewhere.",
+	);
+
+/**
+ * Give a tool an optional `projectDir`. Credentials belong to a folder, and the
+ * server resolves them from wherever it was started, so without this a session
+ * opened one level above a project could only reach the wrong account.
+ */
+function withProjectDir(
+	name: string,
+	// biome-ignore lint/suspicious/noExplicitAny: SDK tool config is broad/untyped.
+	config: any,
+	// biome-ignore lint/suspicious/noExplicitAny: SDK handler args are broad/untyped.
+	handler: (...args: any[]) => Promise<unknown>,
+	// biome-ignore lint/suspicious/noExplicitAny: SDK handler args are broad/untyped.
+): { config: any; handler: (...args: any[]) => Promise<unknown> } {
+	if (TAKES_PROJECT_PATH.has(name)) return { config, handler };
+	const hadInput = config?.inputSchema !== undefined;
+	return {
+		config: {
+			...config,
+			inputSchema: { ...config?.inputSchema, projectDir: projectDirSchema },
+		},
+		handler: async (input = {}, ...rest) => {
+			const { projectDir, ...args } = input;
+			// The SDK passes arguments only to tools that declared an input.
+			const call = () => (hadInput ? handler(args, ...rest) : handler(...rest));
+			if (!projectDir) return call();
+			if (!isAbsolute(projectDir) || !existsSync(projectDir)) {
+				return errorResult({
+					error: `projectDir must be the absolute path of an existing folder: ${projectDir}`,
+					code: "INVALID_ARGUMENTS",
+				});
+			}
+			return withInvocationContext(projectDir, call);
+		},
+	};
+}
+
+/**
  * Monkey-patches `server.registerTool` so every tool handler is wrapped by
  * {@link wrapToolHandler}. Must run before any registerTools() call so all
  * handlers are covered. The exit guard itself is installed separately via
@@ -129,7 +201,9 @@ export function guardServerHandlers(server: McpServer): void {
 			const name = typeof regArgs[0] === "string" ? regArgs[0] : "unknown";
 			const last = regArgs.length - 1;
 			if (typeof regArgs[last] === "function") {
-				regArgs[last] = wrapToolHandler(name, regArgs[last]);
+				const tool = withProjectDir(name, regArgs[1], regArgs[last]);
+				regArgs[1] = tool.config;
+				regArgs[last] = wrapToolHandler(name, tool.handler);
 			}
 			// biome-ignore lint/suspicious/noExplicitAny: forwarding the original overloaded call.
 			return (original as (...a: any[]) => unknown)(...regArgs);
@@ -211,7 +285,11 @@ export function toEnvelope(err: unknown, procedurePath?: string): Envelope {
 		};
 	}
 	if (err instanceof NotFoundError) {
-		return { error: err.message, code: "NOT_FOUND" };
+		return {
+			error: err.message,
+			code: "NOT_FOUND",
+			remediation: notFoundRemediation(),
+		};
 	}
 	if (err instanceof CliError && err.code === ExitCode.NOT_FOUND) {
 		// A NOT_FOUND raised as a plain CliError (a procedure an older platform

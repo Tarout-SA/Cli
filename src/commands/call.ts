@@ -9,6 +9,7 @@ import {
 	InvalidArgumentError,
 } from "../lib/errors.js";
 import { colors, isJsonMode, log, outputData, table } from "../lib/output.js";
+import { describeProcedure } from "../lib/procedure-schema.js";
 import {
 	fetchManifestFresh,
 	loadManifest,
@@ -35,13 +36,17 @@ export function registerCallCommand(program: Command) {
 	program
 		.command("call [procedure]")
 		.description(
-			"Call any platform API procedure directly (e.g. application.create). Use --list to discover. Exit codes: an unknown/non-exposed procedure exits NOT_FOUND (4); malformed --input JSON exits INVALID_ARGUMENTS (2).",
+			"Call any platform API procedure directly (e.g. application.create). Use --list to discover and --describe to read a procedure's input schema before calling it. Exit codes: an unknown/non-exposed procedure exits NOT_FOUND (4); malformed --input JSON exits INVALID_ARGUMENTS (2).",
 		)
 		.option("-i, --input <json>", "JSON input for the procedure", "{}")
 		.option("--input-file <path>", "Read JSON input from a file")
 		.option(
 			"-l, --list [filter]",
 			"List callable procedures (optionally filtered by substring)",
+		)
+		.option(
+			"-d, --describe",
+			"Print the procedure's input schema without calling it",
 		)
 		.action(async (procedure: string | undefined, opts) => {
 			try {
@@ -98,6 +103,27 @@ export function registerCallCommand(program: Command) {
 						`Unknown or non-exposed procedure: "${procedure}". Run \`tarout call --list\` to see what's available.`,
 						ExitCode.NOT_FOUND,
 					);
+				}
+
+				if (opts.describe) {
+					startSpinner(`Reading the schema of ${procedure}...`);
+					const description = await describeProcedure(procedure);
+					succeedSpinner();
+					if (!description) {
+						throw new CliError(
+							`The platform publishes no input schema for "${procedure}".`,
+							ExitCode.NOT_FOUND,
+						);
+					}
+					const result = {
+						procedure,
+						type: entry.type,
+						description: description.description,
+						inputSchema: description.inputSchema,
+					};
+					if (isJsonMode()) outputData(result);
+					else log(JSON.stringify(result, null, 2));
+					return;
 				}
 
 				// ── Parse input ─────────────────────────────────────────────────
